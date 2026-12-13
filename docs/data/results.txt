@@ -1,0 +1,6 @@
+RESULT dia-v2 t1 vs t2              first   9 / second   0 / draw  31   score  61% [46- 75]   avg  295s   avg dmg 2485.4 / 2127.8
+RESULT dia-v2 t3 vs t4              first  12 / second   1 / draw  27   score  64% [48- 77]   avg  282s   avg dmg 2175.2 / 1683.2
+RESULT dia-v2 t4 vs t5              first  36 / second   1 / draw   3   score  94% [82- 98]   avg  140s   avg dmg 1550.8 / 587.4
+RESULT sword t1 vs t2               first  33 / second   7 / draw   0   score  83% [68- 91]   avg   16s   avg dmg 146.5 / 135.9
+RESULT sword t3 vs t4               first  35 / second   5 / draw   0   score  88% [74- 95]   avg   17s   avg dmg 152.2 / 135.6
+RESULT sword t4 vs t5               first  40 / second   0 / draw   0   score 100% [91-100]   avg   17s   avg dmg 153.4 / 123.2

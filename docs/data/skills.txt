@@ -1,0 +1,13 @@
+SKILLTEST unsafe-heal t5 ate 0/12
+SKILLTEST unsafe-heal t4 ate 0/12
+SKILLTEST unsafe-heal t3 ate 0/12
+SKILLTEST unsafe-heal t2 ate 0/12
+SKILLTEST unsafe-heal t1 ate 1/12
+SKILLTEST unsafe-heal boss ate 0/12
+SKILLTEST heal-opening t5 ate 0/12
+SKILLTEST heal-opening t4 ate 0/12
+SKILLTEST heal-opening t3 ate 0/12
+SKILLTEST heal-opening t2 ate 12/12
+SKILLTEST heal-opening t1 ate 12/12
+SKILLTEST heal-opening boss ate 12/12
+SKILLTEST DONE
