@@ -1,0 +1,12 @@
+ZONETEST setup ground=-60 Zone[test minecraft:overworld 5000.5,5000.5 size 16.0]
+ZONETEST knockback PASS at 5008.70 -54.01 5008.70
+ZONETEST clamp PASS at 5008.70 -54.24 5008.70
+ZONETEST pearl PASS at 5000.50 -60.00 5000.50 pearl removed=true
+ZONETEST chorus PASS outside=0 moved=200
+ZONETEST break PASS outside broke=false inside broke=true
+ZONETEST mayInteract PASS out=false in=true aboveCeiling=false
+ZONETEST place PASS outside=Fail[] inside=Success[swingSource=PREDICTED, itemContext=ItemContext[wasItemInteraction=true, heldItemTransformedTo=7 minecraft:stone]]
+ZONETEST explosion PASS wall kept=true base kept=true inside surface broken=true
+ZONETEST portal PASS canUsePortal=false
+ZONETEST release PASS at 5020.50 -58.77 5000.50
+ZONETEST DONE pass=10 fail=0
