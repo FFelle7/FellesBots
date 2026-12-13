@@ -1,0 +1,119 @@
+{
+  "colosseum": {
+    "blocks": 84341,
+    "size": [
+      119,
+      27,
+      119
+    ],
+    "chests": 32,
+    "traps": 0,
+    "unreachable": 0,
+    "problems": 0,
+    "matches": true
+  },
+  "cold": {
+    "blocks": 60467,
+    "size": [
+      121,
+      86,
+      121
+    ],
+    "chests": 6,
+    "traps": 0,
+    "unreachable": 0,
+    "problems": 0,
+    "matches": true
+  },
+  "temperate": {
+    "blocks": 63476,
+    "size": [
+      121,
+      86,
+      121
+    ],
+    "chests": 6,
+    "traps": 0,
+    "unreachable": 0,
+    "problems": 0,
+    "matches": true
+  },
+  "desert": {
+    "blocks": 60241,
+    "size": [
+      121,
+      75,
+      121
+    ],
+    "chests": 6,
+    "traps": 0,
+    "unreachable": 0,
+    "problems": 0,
+    "matches": true
+  },
+  "nether": {
+    "blocks": 62943,
+    "size": [
+      121,
+      83,
+      121
+    ],
+    "chests": 6,
+    "traps": 0,
+    "unreachable": 0,
+    "problems": 0,
+    "matches": true
+  },
+  "end": {
+    "blocks": 60278,
+    "size": [
+      121,
+      85,
+      121
+    ],
+    "chests": 6,
+    "traps": 0,
+    "unreachable": 0,
+    "problems": 0,
+    "matches": true
+  },
+  "poi_tower": {
+    "blocks": 1048,
+    "size": [
+      23,
+      16,
+      23
+    ],
+    "chests": 2,
+    "traps": 0,
+    "unreachable": 0,
+    "problems": 0,
+    "matches": true
+  },
+  "poi_shrine": {
+    "blocks": 737,
+    "size": [
+      23,
+      13,
+      23
+    ],
+    "chests": 3,
+    "traps": 0,
+    "unreachable": 0,
+    "problems": 0,
+    "matches": true
+  },
+  "poi_camp": {
+    "blocks": 761,
+    "size": [
+      23,
+      6,
+      23
+    ],
+    "chests": 3,
+    "traps": 0,
+    "unreachable": 0,
+    "problems": 0,
+    "matches": true
+  }
+}
