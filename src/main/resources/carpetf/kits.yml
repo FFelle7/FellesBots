@@ -1,0 +1,242 @@
+# The Carpet-F kits. Same line format as an EssentialsX kits.yml:
+#   slot:<n> <item> <count> [enchantment:level ...] [trim:pattern|material] [name:Some_Name]
+#   [unbreakable:true] [basecolor:white] [effect:strength:2:9600]
+# Slots 0-8 hotbar, 9-35 inventory, 36 boots, 37 leggings, 38 chestplate, 39 helmet, 40 offhand.
+# Potions: <potion>_splash_potion (e.g. strong_healing_splash_potion).
+kits:
+  dia-smp:
+    items:
+    - slot:0 diamond_sword 1 sharpness:5 unbreaking:3
+    - slot:1 diamond_axe 1 efficiency:5 sharpness:5 unbreaking:3
+    - slot:2 wind_charge 64
+    - slot:3 cobweb 64
+    - slot:4 strong_strength_splash_potion 1
+    - slot:5 golden_apple 64
+    - slot:6 ender_pearl 16
+    - slot:7 water_bucket 1
+    - slot:8 totem_of_undying 1
+    - slot:9 netherite_pickaxe 1 efficiency:5 unbreaking:3
+    - slot:10 golden_apple 64
+    - slot:11 water_bucket 1
+    - slot:12 strong_strength_splash_potion 1
+    - slot:13 strong_strength_splash_potion 1
+    - slot:14 strong_strength_splash_potion 1
+    - slot:15 strong_strength_splash_potion 1
+    - slot:16 long_fire_resistance_splash_potion 1
+    - slot:17 long_swiftness_splash_potion 1
+    - slot:18 experience_bottle 64
+    - slot:19 oak_log 64
+    - slot:20 water_bucket 1
+    - slot:21 strong_strength_splash_potion 1
+    - slot:22 strong_strength_splash_potion 1
+    - slot:23 strong_strength_splash_potion 1
+    - slot:24 strong_strength_splash_potion 1
+    - slot:25 long_fire_resistance_splash_potion 1
+    - slot:26 long_swiftness_splash_potion 1
+    - slot:27 experience_bottle 64
+    - slot:28 breeze_rod 64
+    - slot:29 cobweb 64
+    - slot:30 strong_strength_splash_potion 1
+    - slot:31 strong_strength_splash_potion 1
+    - slot:32 strong_strength_splash_potion 1
+    - slot:33 strong_strength_splash_potion 1
+    - slot:34 long_fire_resistance_splash_potion 1
+    - slot:35 long_swiftness_splash_potion 1
+    - slot:36 diamond_boots 1 depth_strider:3 feather_falling:4 mending:1 protection:4 unbreaking:3
+    - slot:37 diamond_leggings 1 mending:1 protection:4 unbreaking:3
+    - slot:38 diamond_chestplate 1 mending:1 protection:4 unbreaking:3
+    - slot:39 diamond_helmet 1 aqua_affinity:1 mending:1 protection:4 respiration:3 unbreaking:3
+    - slot:40 shield 1 mending:1 unbreaking:3 basecolor:16383998
+  sword:
+    items:
+    - slot:0 diamond_sword 1 sharpness:3
+    - slot:36 diamond_boots 1 protection:3
+    - slot:37 diamond_leggings 1 protection:3
+    - slot:38 diamond_chestplate 1 protection:3
+    - slot:39 diamond_helmet 1 protection:3
+  dia-v2:
+    items:
+    - slot:0 diamond_sword 1 sharpness:5 fire_aspect:2 unbreaking:3
+    - slot:1 diamond_axe 1 sharpness:5 unbreaking:3 efficiency:5
+    - slot:2 wind_charge 64
+    - slot:3 cobweb 64
+    - slot:4 strong_healing_splash_potion 1
+    - slot:5 golden_apple 64
+    - slot:6 ender_pearl 16
+    - slot:7 water_bucket 1
+    - slot:8 totem_of_undying 1
+    - slot:9 netherite_pickaxe 1 unbreaking:3 efficiency:5
+    - slot:10 golden_apple 64
+    - slot:11 water_bucket 1
+    - slot:12 strong_turtle_master_splash_potion 1
+    - slot:13 strong_turtle_master_splash_potion 1
+    - slot:14 long_fire_resistance_splash_potion 1
+    - slot:15 long_fire_resistance_splash_potion 1
+    - slot:16 long_swiftness_splash_potion 1
+    - slot:17 long_swiftness_splash_potion 1
+    - slot:18 experience_bottle 64
+    - slot:19 oak_log 64
+    - slot:20 water_bucket 1
+    - slot:21 strong_healing_splash_potion 1
+    - slot:22 strong_healing_splash_potion 1
+    - slot:23 long_fire_resistance_splash_potion 1
+    - slot:24 long_fire_resistance_splash_potion 1
+    - slot:25 long_swiftness_splash_potion 1
+    - slot:26 long_swiftness_splash_potion 1
+    - slot:27 experience_bottle 64
+    - slot:28 breeze_rod 64
+    - slot:29 cobweb 64
+    - slot:30 strong_healing_splash_potion 1
+    - slot:31 strong_healing_splash_potion 1
+    - slot:32 splash_potion 1 effect:strength:2:9600
+    - slot:33 splash_potion 1 effect:strength:2:9600
+    - slot:34 splash_potion 1 effect:strength:2:9600
+    - slot:35 splash_potion 1 effect:strength:2:9600
+    - slot:36 diamond_boots 1 mending:1 feather_falling:4 protection:4 depth_strider:3 unbreaking:3 trim:rib|amethyst
+    - slot:37 diamond_leggings 1 mending:1 unbreaking:3 protection:4 trim:rib|amethyst
+    - slot:38 diamond_chestplate 1 mending:1 unbreaking:3 protection:4 trim:eye|amethyst
+    - slot:39 diamond_helmet 1 mending:1 respiration:3 aqua_affinity:1 protection:4 unbreaking:3 trim:rib|amethyst
+    - slot:40 shield 1 mending:1 unbreaking:3 basecolor:white
+  axe:
+    items:
+    - slot:0 diamond_sword 1
+    - slot:1 diamond_axe 1
+    - slot:2 crossbow 1
+    - slot:3 bow 1
+    - slot:4 arrow 6
+    - slot:36 diamond_boots 1
+    - slot:37 diamond_leggings 1
+    - slot:38 diamond_chestplate 1
+    - slot:39 diamond_helmet 1
+    - slot:40 shield 1
+  smp:
+    items:
+    - slot:0 netherite_sword 1 sharpness:5 fire_aspect:2 knockback:1 unbreaking:3 mending:1
+    - slot:1 ender_pearl 16
+    - slot:2 golden_apple 64
+    - slot:3 netherite_axe 1 sharpness:5 efficiency:5 unbreaking:3 mending:1
+    - slot:4 experience_bottle 64
+    - slot:5 strong_strength_splash_potion 1
+    - slot:6 strong_swiftness_splash_potion 1
+    - slot:7 long_fire_resistance_splash_potion 1
+    - slot:8 totem_of_undying 1
+    - slot:9 strong_strength_splash_potion 1
+    - slot:10 strong_strength_splash_potion 1
+    - slot:11 strong_strength_splash_potion 1
+    - slot:12 strong_strength_splash_potion 1
+    - slot:13 strong_strength_splash_potion 1
+    - slot:14 strong_strength_splash_potion 1
+    - slot:15 strong_strength_splash_potion 1
+    - slot:16 strong_strength_splash_potion 1
+    - slot:17 strong_strength_splash_potion 1
+    - slot:18 strong_swiftness_splash_potion 1
+    - slot:19 strong_swiftness_splash_potion 1
+    - slot:20 strong_swiftness_splash_potion 1
+    - slot:21 strong_swiftness_splash_potion 1
+    - slot:22 strong_swiftness_splash_potion 1
+    - slot:23 strong_swiftness_splash_potion 1
+    - slot:24 strong_swiftness_splash_potion 1
+    - slot:25 strong_swiftness_splash_potion 1
+    - slot:26 strong_swiftness_splash_potion 1
+    - slot:27 netherite_sword 1 sharpness:5 fire_aspect:2 unbreaking:3 mending:1
+    - slot:28 ender_pearl 16
+    - slot:29 golden_apple 64
+    - slot:30 strong_strength_splash_potion 1
+    - slot:31 strong_strength_splash_potion 1
+    - slot:32 strong_swiftness_splash_potion 1
+    - slot:33 strong_swiftness_splash_potion 1
+    - slot:34 long_fire_resistance_splash_potion 1
+    - slot:35 long_fire_resistance_splash_potion 1
+    - slot:36 netherite_boots 1 protection:4 feather_falling:4 unbreaking:3 mending:1
+    - slot:37 netherite_leggings 1 protection:4 unbreaking:3 mending:1
+    - slot:38 netherite_chestplate 1 protection:4 unbreaking:3 mending:1
+    - slot:39 netherite_helmet 1 protection:4 unbreaking:3 mending:1
+    - slot:40 shield 1 unbreaking:3 mending:1
+  vanilla:
+    items:
+    - slot:0 netherite_sword 1 sharpness:5 knockback:1 sweeping_edge:3 unbreaking:3 mending:1
+    - slot:1 ender_pearl 16
+    - slot:2 golden_apple 64
+    - slot:3 end_crystal 64
+    - slot:4 obsidian 64
+    - slot:5 crossbow 1 quick_charge:3 multishot:1 unbreaking:3 mending:1
+    - slot:6 totem_of_undying 1
+    - slot:7 glowstone 64
+    - slot:8 respawn_anchor 64
+    - slot:9 elytra 1 unbreaking:3 mending:1
+    - slot:10 firework_rocket 24 flight:2
+    - slot:11 mace 1 density:5 wind_burst:1 unbreaking:3 mending:1
+    - slot:12 totem_of_undying 1
+    - slot:13 totem_of_undying 1
+    - slot:14 totem_of_undying 1
+    - slot:15 strong_strength_splash_potion 1
+    - slot:16 strong_swiftness_splash_potion 1
+    - slot:17 netherite_axe 1 sharpness:5 efficiency:5 unbreaking:3 mending:1
+    - slot:18 ender_pearl 16
+    - slot:19 ender_pearl 16
+    - slot:20 netherite_spear 1 sharpness:5 lunge:3 unbreaking:3 mending:1
+    - slot:21 totem_of_undying 1
+    - slot:22 totem_of_undying 1
+    - slot:23 totem_of_undying 1
+    - slot:24 long_invisibility_splash_potion 1
+    - slot:25 long_slow_falling_tipped_arrow 64
+    - slot:26 netherite_pickaxe 1 efficiency:5 unbreaking:3 mending:1
+    - slot:27 ender_pearl 16
+    - slot:28 ender_pearl 16
+    - slot:29 glowstone 64
+    - slot:30 end_crystal 64
+    - slot:31 obsidian 64
+    - slot:32 experience_bottle 64
+    - slot:33 experience_bottle 64
+    - slot:34 long_fire_resistance_tipped_arrow 64
+    - slot:35 shield 1 unbreaking:3 mending:1
+    - slot:36 netherite_boots 1 protection:4 feather_falling:4 unbreaking:3 mending:1
+    - slot:37 netherite_leggings 1 blast_protection:4 swift_sneak:3 unbreaking:3 mending:1
+    - slot:38 netherite_chestplate 1 protection:4 unbreaking:3 mending:1
+    - slot:39 netherite_helmet 1 protection:4 respiration:3 aqua_affinity:1 unbreaking:3 mending:1
+    - slot:40 totem_of_undying 1
+  uhc:
+    items:
+    - slot:0 diamond_sword 1 sharpness:4 unbreaking:3
+    - slot:1 diamond_axe 1 sharpness:1 efficiency:3 unbreaking:3
+    - slot:2 bow 1 power:3 unbreaking:3
+    - slot:3 crossbow 1 piercing:1 unbreaking:3
+    - slot:4 lava_bucket 1
+    - slot:5 water_bucket 1
+    - slot:6 golden_apple 6
+    - slot:7 cobweb 8
+    - slot:8 cobblestone 64
+    - slot:9 arrow 32
+    - slot:10 lava_bucket 1
+    - slot:11 water_bucket 1
+    - slot:12 oak_planks 64
+    - slot:13 diamond_pickaxe 1 efficiency:3 unbreaking:3
+    - slot:14 cooked_beef 64
+    - slot:36 diamond_boots 1 protection:3 unbreaking:3
+    - slot:37 diamond_leggings 1 protection:2 unbreaking:3
+    - slot:38 diamond_chestplate 1 protection:2 unbreaking:3
+    - slot:39 diamond_helmet 1 protection:3 unbreaking:3
+    - slot:40 shield 1 unbreaking:3
+  mace:
+    items:
+    - slot:0 mace 1 density:5 wind_burst:1 unbreaking:3 mending:1
+    - slot:1 netherite_sword 1 sharpness:5 unbreaking:3 mending:1
+    - slot:2 wind_charge 64
+    - slot:3 ender_pearl 16
+    - slot:4 golden_apple 64
+    - slot:5 mace 1 breach:4 unbreaking:3 mending:1
+    - slot:6 cobweb 16
+    - slot:7 water_bucket 1
+    - slot:8 totem_of_undying 1
+    - slot:9 elytra 1 unbreaking:3 mending:1
+    - slot:10 firework_rocket 32 flight:2
+    - slot:11 wind_charge 64
+    - slot:12 totem_of_undying 1
+    - slot:13 totem_of_undying 1
+    - slot:14 strong_strength_splash_potion 1
+    - slot:15 strong_swiftness_splash_potion 1
+    - slot:36 netherite_boots 1 protection:4 feather_falling:4 unbreaking:3 mending:1
+    - slot:37 netherite_leggings 1 protection:4 unbreaking:3 mending:1
+    - slot:38 netherite_chestplate 1 protection:4 unbreaking:3 mending:1
+    - slot:39 netherite_helmet 1 protection:4 unbreaking:3 mending:1
+    - slot:40 shield 1 unbreaking:3 mending:1

@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "carpetf",
+  "version": "${version}",
+  "name": "F-Bots",
+  "description": "Carpet-style fake players that PvP. Server-side only: works with vanilla and Lunar Client players.",
+  "authors": ["felix"],
+  "license": "MIT",
+  "icon": "assets/carpetf/icon.png",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["carpetf.CarpetF"]
+  },
+  "mixins": ["carpetf.mixins.json"],
+  "depends": {
+    "fabricloader": ">=${loader_version}",
+    "minecraft": "~${minecraft_version}",
+    "java": ">=${jdk_version}"
+  }
+}
