@@ -836,20 +836,35 @@ final class MaceCombat {
     }
 
     private boolean incoming(ServerPlayer target, Skill skill) {
-        if (!skill.knows(Technique.MACE_LAUNCH) || target.onGround() || target.isFallFlying() || !bot.hasLineOfSight(target)
-            || bot.getY() - groundBelow() > 1.5) {
+        if (!skill.knows(Technique.MACE_LAUNCH) || target.onGround() || target.isFallFlying()) {
             return false;
         }
+        double targetDy = target.getY() - target.yo;
+        boolean launched = targetDy > LAUNCHED_SPEED;
         double height = target.getY() - bot.getY();
+        boolean launching = skill.knows(Technique.MACE_DEFENSE) && targetDy > 0.5;
+        if (!launched) {
+            // Fast pure-math rejection before raycasts when diverLaunchedAt cannot change.
+            if (!(height > 2 || launching) || height >= 48 || brain.flatDistance(target) >= 7) {
+                return false;
+            }
+            boolean armed = MACE.test(target.getMainHandItem()) || (skill.knows(Technique.MACE_DEFENSE)
+                && (brain.hands.has(MACE) || bot.tickCount - diverLaunchedAt < 60));
+            if (!armed) {
+                return false;
+            }
+        }
+        if (!bot.hasLineOfSight(target) || (!bot.onGround() && bot.getY() - groundBelow() > 1.5)) {
+            return false;
+        }
         // A mace in hand gives it away; better players assume anyone launched high above them has one.
-        if (target.getY() - target.yo > LAUNCHED_SPEED) {
+        if (launched) {
             diverLaunchedAt = bot.tickCount;
         }
         // Good players know a wind-charge launch means a smash is coming, whatever is in the diver's hand.
         boolean armed = MACE.test(target.getMainHandItem()) || (skill.knows(Technique.MACE_DEFENSE)
             && (brain.hands.has(MACE) || bot.tickCount - diverLaunchedAt < 60));
         // Better players react to the launch itself, not only once the diver is high up.
-        boolean launching = skill.knows(Technique.MACE_DEFENSE) && target.getY() - target.yo > 0.5;
         return armed && (height > 2 || launching) && height < 48 && brain.flatDistance(target) < 7;
     }
 

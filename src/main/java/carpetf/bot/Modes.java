@@ -71,10 +71,16 @@ public final class Modes {
     // A user mode may re-enter lookup from its callbacks. Only certify an empty
     // mode domain if the current tick's lookup table has no positive answers.
     private static boolean positiveCached;
+    private static int revision = 1;
+
+    public static int revision() {
+        return revision;
+    }
 
     private static void clearCache() {
         CACHE.clear();
         positiveCached = false;
+        revision++;
     }
 
     static boolean unmanaged() {
@@ -82,6 +88,7 @@ public final class Modes {
     }
 
     public static @Nullable Mode of(ServerPlayer player) {
+        if (ACTIVE.isEmpty() && CLAIMS.isEmpty()) return null;
         Mode cached = CACHE.get(player.getUUID());
         if (cached != null) return cached == NONE ? null : cached;
         Mode found = lookup(player);

@@ -8,7 +8,10 @@ import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
@@ -77,18 +80,37 @@ final class Survival {
     /** A totem when low or without a usable shield, the shield otherwise. */
     private @Nullable Predicate<ItemStack> wantedOffhand(Skill skill) {
         ItemStack offhand = bot.getOffhandItem();
-        boolean hasTotem = TOTEM.test(offhand) || hands.has(TOTEM);
-        boolean hasShield = (ItemKinds.isShield(offhand) && !bot.getCooldowns().isOnCooldown(offhand))
-            || hands.has(s -> ItemKinds.isShield(s) && !bot.getCooldowns().isOnCooldown(s));
-        // Once holding a totem, keep it until health is clearly back up, so it doesn't swap back and forth.
-        float totemHealth = skill.totemHealth + (TOTEM.test(offhand) ? TOTEM_HYSTERESIS : 0);
-        // A mace smash kills through full health: anyone who knows that keeps the totem up while maces are around.
+        boolean offTotem = !offhand.isEmpty() && offhand.getItem() == Items.TOTEM_OF_UNDYING;
+        boolean hasTotem = offTotem;
+        boolean hasShield = !offhand.isEmpty() && offhand.getItem() == Items.SHIELD
+            && !bot.getCooldowns().isOnCooldown(offhand);
+        boolean checkMace = skill.knows(Technique.MACE_DEFENSE);
         ServerPlayer target = brain.target();
-        boolean maces = skill.knows(Technique.MACE_DEFENSE)
-            && (hands.has(ItemKinds.MACE) || (target != null && ItemKinds.MACE.test(target.getMainHandItem())));
-        // So do end crystals and anchors.
-        boolean blasts = hands.has(ItemKinds.END_CRYSTAL) || hands.has(ItemKinds.ANCHOR)
-            || (target != null && (ItemKinds.END_CRYSTAL.test(target.getMainHandItem()) || ItemKinds.ANCHOR.test(target.getMainHandItem())));
+        Item targetMain = target != null && !target.getMainHandItem().isEmpty() ? target.getMainHandItem().getItem() : null;
+        boolean maces = checkMace && targetMain == Items.MACE;
+        boolean blasts = targetMain == Items.END_CRYSTAL || targetMain == Items.RESPAWN_ANCHOR;
+
+        Inventory inv = bot.getInventory();
+        int n = inv.getNonEquipmentItems().size();
+        for (int i = 0; i < n; i++) {
+            ItemStack s = inv.getItem(i);
+            if (s.isEmpty()) continue;
+            Item item = s.getItem();
+            if (!hasTotem && item == Items.TOTEM_OF_UNDYING) {
+                hasTotem = true;
+            } else if (!hasShield && item == Items.SHIELD && !bot.getCooldowns().isOnCooldown(s)) {
+                hasShield = true;
+            } else if (checkMace && !maces && item == Items.MACE) {
+                maces = true;
+            } else if (!blasts && (item == Items.END_CRYSTAL || item == Items.RESPAWN_ANCHOR)) {
+                blasts = true;
+            }
+            if (hasTotem && hasShield && (!checkMace || maces) && blasts) {
+                break;
+            }
+        }
+        // Once holding a totem, keep it until health is clearly back up, so it doesn't swap back and forth.
+        float totemHealth = skill.totemHealth + (offTotem ? TOTEM_HYSTERESIS : 0);
         if (hasTotem && (!hasShield || maces || blasts || bot.getHealth() <= totemHealth)) {
             return TOTEM;
         }

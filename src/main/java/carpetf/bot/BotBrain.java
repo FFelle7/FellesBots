@@ -176,12 +176,63 @@ final class BotBrain {
         ServerPlayer best = null;
         double bestSq = 9 * 9;
         BotSettings settings = bot.settings();
-        for (ServerPlayer p : bot.level().players()) {
+        PlayerGrid grid = PlayerGrid.forLevel(bot.level());
+        if (grid == null) {
+            for (ServerPlayer p : bot.level().players()) {
+                if (p == target || p == bot) continue;
+                double d = p.distanceToSqr(bot);
+                if (d < bestSq && isValidTarget(p) && isEnemy(p, settings)) {
+                    bestSq = d;
+                    best = p;
+                }
+            }
+            return best;
+        }
+        int bestOrder = Integer.MAX_VALUE;
+        java.util.List<ServerPlayer> all = bot.level().players();
+        ArrayList<ServerPlayer> humans = grid.humans();
+        for (int i = 0, n = humans.size(); i < n; i++) {
+            ServerPlayer p = humans.get(i);
             if (p == target || p == bot) continue;
             double d = p.distanceToSqr(bot);
-            if (d < bestSq && isValidTarget(p) && isEnemy(p, settings)) {
+            if (d > bestSq) continue;
+            if (d == bestSq) {
+                int ord = PlayerGrid.orderOf(p, all);
+                if (ord >= bestOrder) continue;
+                if (isValidTarget(p) && isEnemy(p, settings)) {
+                    bestSq = d;
+                    best = p;
+                    bestOrder = ord;
+                }
+            } else if (isValidTarget(p) && isEnemy(p, settings)) {
                 bestSq = d;
                 best = p;
+                bestOrder = PlayerGrid.orderOf(p, all);
+            }
+        }
+        if (settings.mode() == BotMode.FFA || !Modes.unmanaged() || settings.target() != null) {
+            int minCx = Mth.floor(bot.getX() - 9.0) >> PlayerGrid.CELL_SHIFT;
+            int maxCx = Mth.floor(bot.getX() + 9.0) >> PlayerGrid.CELL_SHIFT;
+            int minCz = Mth.floor(bot.getZ() - 9.0) >> PlayerGrid.CELL_SHIFT;
+            int maxCz = Mth.floor(bot.getZ() + 9.0) >> PlayerGrid.CELL_SHIFT;
+            for (int cx = minCx; cx <= maxCx; cx++) {
+                for (int cz = minCz; cz <= maxCz; cz++) {
+                    ArrayList<ServerPlayer> bucket = grid.cell(cx, cz);
+                    if (bucket == null) continue;
+                    for (int i = 0, n = bucket.size(); i < n; i++) {
+                        ServerPlayer p = bucket.get(i);
+                        if (p == target || p == bot) continue;
+                        double d = p.distanceToSqr(bot);
+                        if (d > bestSq) continue;
+                        int ord = ((FakePlayer) p).gridOrder;
+                        if (d == bestSq && ord >= bestOrder) continue;
+                        if (isValidTarget(p) && isEnemy(p, settings)) {
+                            bestSq = d;
+                            best = p;
+                            bestOrder = ord;
+                        }
+                    }
+                }
             }
         }
         return best;
@@ -205,6 +256,7 @@ final class BotBrain {
             target = null;
             inReachTicks = stuckTicks = 0;
             arena.bringInside(bot);
+            PlayerGrid.syncBotPosition(bot);
             lastPos = bot.position();
             return;
         }
@@ -743,13 +795,49 @@ final class BotBrain {
             closestThreat = Double.MAX_VALUE;
             BotSettings settings = bot.settings();
             boolean ordinary = ordinarySearch(settings);
-            for (ServerPlayer p : bot.level().players()) {
-                if (p == target || p == bot || p.distanceToSqr(bot) > 16 * 16) continue;
-                // distanceTo rounds each axis to float first. Comparing squared doubles would change this minimum.
-                double distance = ordinary ? bot.distanceTo(p) : 0;
-                if (ordinary && distance >= closestThreat) continue;
-                if (isValidTarget(p) && (isEnemy(p, settings) || (p instanceof FakePlayer other && other.currentTarget() == bot))) {
-                    closestThreat = Math.min(closestThreat, ordinary ? distance : bot.distanceTo(p));
+            boolean canPruneDist = ordinary || (Modes.unmanaged() && Zones.unrestricted());
+            PlayerGrid grid = PlayerGrid.forLevel(bot.level());
+            if (grid == null) {
+                for (ServerPlayer p : bot.level().players()) {
+                    if (p == target || p == bot || p.distanceToSqr(bot) > 16 * 16) continue;
+                    // distanceTo rounds each axis to float first. Comparing squared doubles would change this minimum.
+                    boolean safePrune = canPruneDist && (p.getClass() == FakePlayer.class || p.getClass() == ServerPlayer.class);
+                    double distance = safePrune ? bot.distanceTo(p) : 0;
+                    if (safePrune && distance >= closestThreat) continue;
+                    if (isValidTarget(p) && (isEnemy(p, settings) || (p instanceof FakePlayer other && other.currentTarget() == bot))) {
+                        closestThreat = Math.min(closestThreat, safePrune ? distance : bot.distanceTo(p));
+                    }
+                }
+            } else {
+                ArrayList<ServerPlayer> humans = grid.humans();
+                for (int i = 0, n = humans.size(); i < n; i++) {
+                    ServerPlayer p = humans.get(i);
+                    if (p == target || p == bot || p.distanceToSqr(bot) > 16 * 16) continue;
+                    boolean safePrune = canPruneDist && p.getClass() == ServerPlayer.class;
+                    double distance = safePrune ? bot.distanceTo(p) : 0;
+                    if (safePrune && distance >= closestThreat) continue;
+                    if (isValidTarget(p) && isEnemy(p, settings)) {
+                        closestThreat = Math.min(closestThreat, safePrune ? distance : bot.distanceTo(p));
+                    }
+                }
+                int minCx = Mth.floor(bot.getX() - 16.0) >> PlayerGrid.CELL_SHIFT;
+                int maxCx = Mth.floor(bot.getX() + 16.0) >> PlayerGrid.CELL_SHIFT;
+                int minCz = Mth.floor(bot.getZ() - 16.0) >> PlayerGrid.CELL_SHIFT;
+                int maxCz = Mth.floor(bot.getZ() + 16.0) >> PlayerGrid.CELL_SHIFT;
+                for (int cx = minCx; cx <= maxCx; cx++) {
+                    for (int cz = minCz; cz <= maxCz; cz++) {
+                        ArrayList<ServerPlayer> bucket = grid.cell(cx, cz);
+                        if (bucket == null) continue;
+                        for (int i = 0, n = bucket.size(); i < n; i++) {
+                            ServerPlayer p = bucket.get(i);
+                            if (p == target || p == bot || p.distanceToSqr(bot) > 16 * 16) continue;
+                            double distance = canPruneDist ? bot.distanceTo(p) : 0;
+                            if (canPruneDist && distance >= closestThreat) continue;
+                            if (isValidTarget(p) && (isEnemy(p, settings) || (((FakePlayer) p).currentTarget() == bot))) {
+                                closestThreat = Math.min(closestThreat, canPruneDist ? distance : bot.distanceTo(p));
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -845,17 +933,60 @@ final class BotBrain {
         float weakestHp = Float.MAX_VALUE;
         int near = 0;
         boolean ordinary = ordinarySearch(settings);
-        for (ServerPlayer p : bot.level().players()) {
-            if (ordinary && settings.mode() != BotMode.FFA && p instanceof FakePlayer) continue;
-            if (p.distanceToSqr(bot) > 6 * 6 || !isValidTarget(p) || !isEnemy(p, settings)) continue;
-            near++;
-            float hp = p == target ? model.health() : 20f;
-            if (hp < weakestHp) {
-                weakestHp = hp;
-                weakest = p;
+        PlayerGrid grid = PlayerGrid.forLevel(bot.level());
+        if (grid == null) {
+            for (ServerPlayer p : bot.level().players()) {
+                if (ordinary && settings.mode() != BotMode.FFA && p instanceof FakePlayer) continue;
+                if (p.distanceToSqr(bot) > 6 * 6 || !isValidTarget(p) || !isEnemy(p, settings)) continue;
+                near++;
+                float hp = p == target ? model.health() : 20f;
+                if (hp < weakestHp) {
+                    weakestHp = hp;
+                    weakest = p;
+                }
+                // Only the current target can score below 20. Two enemies satisfy the crowd threshold.
+                if (ordinary && near >= 2 && (target == null || weakest == target || model.health() >= 20f)) break;
             }
-            // Only the current target can score below 20. Two enemies satisfy the crowd threshold.
-            if (ordinary && near >= 2 && (target == null || weakest == target || model.health() >= 20f)) break;
+        } else {
+            int weakestOrder = Integer.MAX_VALUE;
+            java.util.List<ServerPlayer> all = bot.level().players();
+            ArrayList<ServerPlayer> humans = grid.humans();
+            for (int i = 0, n = humans.size(); i < n; i++) {
+                ServerPlayer p = humans.get(i);
+                if (p.distanceToSqr(bot) > 6 * 6 || !isValidTarget(p) || !isEnemy(p, settings)) continue;
+                near++;
+                float hp = p == target ? model.health() : 20f;
+                int ord = PlayerGrid.orderOf(p, all);
+                if (hp < weakestHp || (hp == weakestHp && ord < weakestOrder)) {
+                    weakestHp = hp;
+                    weakest = p;
+                    weakestOrder = ord;
+                }
+            }
+            if (!(ordinary && settings.mode() != BotMode.FFA)) {
+                int minCx = Mth.floor(bot.getX() - 6.0) >> PlayerGrid.CELL_SHIFT;
+                int maxCx = Mth.floor(bot.getX() + 6.0) >> PlayerGrid.CELL_SHIFT;
+                int minCz = Mth.floor(bot.getZ() - 6.0) >> PlayerGrid.CELL_SHIFT;
+                int maxCz = Mth.floor(bot.getZ() + 6.0) >> PlayerGrid.CELL_SHIFT;
+                for (int cx = minCx; cx <= maxCx; cx++) {
+                    for (int cz = minCz; cz <= maxCz; cz++) {
+                        ArrayList<ServerPlayer> bucket = grid.cell(cx, cz);
+                        if (bucket == null) continue;
+                        for (int i = 0, n = bucket.size(); i < n; i++) {
+                            ServerPlayer p = bucket.get(i);
+                            if (p.distanceToSqr(bot) > 6 * 6 || !isValidTarget(p) || !isEnemy(p, settings)) continue;
+                            near++;
+                            float hp = p == target ? model.health() : 20f;
+                            int ord = ((FakePlayer) p).gridOrder;
+                            if (hp < weakestHp || (hp == weakestHp && ord < weakestOrder)) {
+                                weakestHp = hp;
+                                weakest = p;
+                                weakestOrder = ord;
+                            }
+                        }
+                    }
+                }
+            }
         }
         if (near < 2) return found;
         if (target != null && target.isAlive() && target.distanceToSqr(bot) <= 6 * 6 && isValidTarget(target)) {
@@ -880,22 +1011,204 @@ final class BotBrain {
             return attacker;
         }
         if (ordinarySearch(settings)) return findOrdinary(settings);
+        if (arena != null) {
+            return findNearestInArena(settings);
+        }
         // In a Royale match the arena is much bigger than a normal 32-block search area, and a teammate's
         // fight is worth joining even without line of sight. Otherwise bots idle once everyone is far away.
         boolean royale = Royale.isInRoyale(bot);
         Set<ServerPlayer> threats = royale ? Royale.teamThreats(bot) : Set.of();
-        // In range first (a distance is cheap), then the costlier checks.
-        return bot.level().players().stream()
-            .filter(p -> arena != null || p.distanceToSqr(bot) <= Mth.square(royale ? Royale.searchRange(p) : searchRange(p)))
-            .filter(this::isValidTarget)
-            .filter(p -> isEnemy(p, settings))
-            // Nearest first, so the costly look at the terrain between them stops at the first one it can see.
-            .sorted(Comparator.comparingDouble(p -> p.distanceToSqr(bot)))
-            .filter(p -> arena != null || (p.distanceToSqr(bot) <= Mth.square(p instanceof FakePlayer ? BOT_HEAR_RANGE : HEAR_RANGE)
-                    && (p != givenUp || bot.tickCount > givenUpUntil))
-                || threats.contains(p) || bot.hasLineOfSight(p))
-            .findFirst()
-            .orElse(null);
+        ServerPlayer guaranteed = null;
+        double bound = Double.POSITIVE_INFINITY;
+        ArrayList<ServerPlayer> needsSight = null;
+        for (ServerPlayer p : bot.level().players()) {
+            if (p == bot) continue;
+            double d = p.distanceToSqr(bot);
+            double maxRange = royale ? Royale.searchRange(p) : searchRange(p);
+            if (!(d < bound && d <= maxRange * maxRange)) continue;
+            if (!isValidTarget(p) || !isEnemy(p, settings)) continue;
+            double hear = p instanceof FakePlayer ? BOT_HEAR_RANGE : HEAR_RANGE;
+            if ((d <= hear * hear && (p != givenUp || bot.tickCount > givenUpUntil)) || threats.contains(p)) {
+                guaranteed = p;
+                bound = d;
+                if (bound == 0.0) break;
+            } else {
+                if (needsSight == null) needsSight = new ArrayList<>();
+                needsSight.add(p);
+            }
+        }
+        if (needsSight != null) {
+            needsSight.sort(Comparator.comparingDouble(p -> p.distanceToSqr(bot)));
+            for (int i = 0, n = needsSight.size(); i < n; i++) {
+                ServerPlayer p = needsSight.get(i);
+                if (p.distanceToSqr(bot) > bound) break;
+                if (bot.hasLineOfSight(p)) return p;
+            }
+        }
+        return guaranteed;
+    }
+
+    /** Exact nearest valid enemy in an arena without streaming/sorting all players (expanding-ring grid when >=32 players). */
+    private @Nullable ServerPlayer findNearestInArena(BotSettings settings) {
+        ServerPlayer best = null;
+        double bestSq = Double.POSITIVE_INFINITY;
+        PlayerGrid grid = PlayerGrid.forLevel(bot.level());
+        if (grid == null) {
+            for (ServerPlayer p : bot.level().players()) {
+                if (p == bot) continue;
+                double d = p.distanceToSqr(bot);
+                if (d >= bestSq) continue;
+                if (isValidTarget(p) && isEnemy(p, settings)) {
+                    bestSq = d;
+                    best = p;
+                    if (bestSq == 0.0) break;
+                }
+            }
+            return best;
+        }
+        int bestOrder = Integer.MAX_VALUE;
+        java.util.List<ServerPlayer> all = bot.level().players();
+        ArrayList<ServerPlayer> humans = grid.humans();
+        for (int i = 0, n = humans.size(); i < n; i++) {
+            ServerPlayer p = humans.get(i);
+            if (p == bot) continue;
+            double d = p.distanceToSqr(bot);
+            if (d > bestSq) continue;
+            if (d == bestSq) {
+                int ord = PlayerGrid.orderOf(p, all);
+                if (ord >= bestOrder) continue;
+                if (isValidTarget(p) && isEnemy(p, settings)) {
+                    bestSq = d;
+                    best = p;
+                    bestOrder = ord;
+                }
+            } else if (isValidTarget(p) && isEnemy(p, settings)) {
+                bestSq = d;
+                best = p;
+                bestOrder = PlayerGrid.orderOf(p, all);
+            }
+        }
+        int botCx = Mth.floor(bot.getX()) >> PlayerGrid.CELL_SHIFT;
+        int botCz = Mth.floor(bot.getZ()) >> PlayerGrid.CELL_SHIFT;
+        int maxRing = grid.maxRingFrom(botCx, botCz);
+        int gMinCx = grid.minCx();
+        int gMaxCx = grid.maxCx();
+        int gMinCz = grid.minCz();
+        int gMaxCz = grid.maxCz();
+        for (int ring = 0; ring <= maxRing; ring++) {
+            if (ring >= 1 && best != null) {
+                double minDist = (ring - 1) * 16.0;
+                if (bestSq < minDist * minDist) {
+                    break;
+                }
+            }
+            if (ring == 0) {
+                ArrayList<ServerPlayer> bucket = grid.cell(botCx, botCz);
+                if (bucket != null) {
+                    for (int i = 0, n = bucket.size(); i < n; i++) {
+                        ServerPlayer p = bucket.get(i);
+                        if (p == bot) continue;
+                        double d = p.distanceToSqr(bot);
+                        if (d > bestSq) continue;
+                        int ord = ((FakePlayer) p).gridOrder;
+                        if (d == bestSq && ord >= bestOrder) continue;
+                        if (isValidTarget(p) && isEnemy(p, settings)) {
+                            bestSq = d;
+                            best = p;
+                            bestOrder = ord;
+                        }
+                    }
+                }
+                continue;
+            }
+            int x0 = botCx - ring;
+            int x1 = botCx + ring;
+            int z0 = botCz - ring;
+            int z1 = botCz + ring;
+            int cxStart = Math.max(x0, gMinCx);
+            int cxEnd = Math.min(x1, gMaxCx);
+            int czStart = Math.max(z0 + 1, gMinCz);
+            int czEnd = Math.min(z1 - 1, gMaxCz);
+            // Top and bottom rows of the Chebyshev ring
+            if (z0 >= gMinCz && z0 <= gMaxCz) {
+                for (int cx = cxStart; cx <= cxEnd; cx++) {
+                    ArrayList<ServerPlayer> bucket = grid.cell(cx, z0);
+                    if (bucket == null) continue;
+                    for (int i = 0, n = bucket.size(); i < n; i++) {
+                        ServerPlayer p = bucket.get(i);
+                        if (p == bot) continue;
+                        double d = p.distanceToSqr(bot);
+                        if (d > bestSq) continue;
+                        int ord = ((FakePlayer) p).gridOrder;
+                        if (d == bestSq && ord >= bestOrder) continue;
+                        if (isValidTarget(p) && isEnemy(p, settings)) {
+                            bestSq = d;
+                            best = p;
+                            bestOrder = ord;
+                        }
+                    }
+                }
+            }
+            if (z1 >= gMinCz && z1 <= gMaxCz) {
+                for (int cx = cxStart; cx <= cxEnd; cx++) {
+                    ArrayList<ServerPlayer> bucket = grid.cell(cx, z1);
+                    if (bucket == null) continue;
+                    for (int i = 0, n = bucket.size(); i < n; i++) {
+                        ServerPlayer p = bucket.get(i);
+                        if (p == bot) continue;
+                        double d = p.distanceToSqr(bot);
+                        if (d > bestSq) continue;
+                        int ord = ((FakePlayer) p).gridOrder;
+                        if (d == bestSq && ord >= bestOrder) continue;
+                        if (isValidTarget(p) && isEnemy(p, settings)) {
+                            bestSq = d;
+                            best = p;
+                            bestOrder = ord;
+                        }
+                    }
+                }
+            }
+            // Left and right columns (excluding corners already checked)
+            if (x0 >= gMinCx && x0 <= gMaxCx) {
+                for (int cz = czStart; cz <= czEnd; cz++) {
+                    ArrayList<ServerPlayer> bucket = grid.cell(x0, cz);
+                    if (bucket == null) continue;
+                    for (int i = 0, n = bucket.size(); i < n; i++) {
+                        ServerPlayer p = bucket.get(i);
+                        if (p == bot) continue;
+                        double d = p.distanceToSqr(bot);
+                        if (d > bestSq) continue;
+                        int ord = ((FakePlayer) p).gridOrder;
+                        if (d == bestSq && ord >= bestOrder) continue;
+                        if (isValidTarget(p) && isEnemy(p, settings)) {
+                            bestSq = d;
+                            best = p;
+                            bestOrder = ord;
+                        }
+                    }
+                }
+            }
+            if (x1 >= gMinCx && x1 <= gMaxCx) {
+                for (int cz = czStart; cz <= czEnd; cz++) {
+                    ArrayList<ServerPlayer> bucket = grid.cell(x1, cz);
+                    if (bucket == null) continue;
+                    for (int i = 0, n = bucket.size(); i < n; i++) {
+                        ServerPlayer p = bucket.get(i);
+                        if (p == bot) continue;
+                        double d = p.distanceToSqr(bot);
+                        if (d > bestSq) continue;
+                        int ord = ((FakePlayer) p).gridOrder;
+                        if (d == bestSq && ord >= bestOrder) continue;
+                        if (isValidTarget(p) && isEnemy(p, settings)) {
+                            bestSq = d;
+                            best = p;
+                            bestOrder = ord;
+                        }
+                    }
+                }
+            }
+        }
+        return best;
     }
 
     /** A guaranteed audible candidate bounds the remaining search. Never raycast in encounter order. */
@@ -1240,17 +1553,7 @@ final class BotBrain {
         if (!linesUp() || dist > 7) return;
         if (bot.tickCount - secondCheckedAt >= 5) {
             secondCheckedAt = bot.tickCount;
-            second = null;
-            double best = 9 * 9;
-            BotSettings settings = bot.settings();
-            for (ServerPlayer p : bot.level().players()) {
-                if (p == target || p == bot) continue;
-                double d = p.distanceToSqr(bot);
-                if (d < best && isValidTarget(p) && isEnemy(p, settings)) {
-                    best = d;
-                    second = p;
-                }
-            }
+            second = secondEnemy(target);
         }
         if (second == null || !second.isAlive()) return;
         Vec3 fromSecond = target.position().subtract(second.position()).multiply(1, 0, 1);
@@ -1277,6 +1580,15 @@ final class BotBrain {
 
     /** How far around a bot it looks for lava and drops: a sprint hit carries a player about this far. */
     private static final int HAZARD_RADIUS = 4;
+    private static final double[] HAZARD_COS = new double[16];
+    private static final double[] HAZARD_SIN = new double[16];
+    static {
+        for (int i = 0; i < 16; i++) {
+            double angle = i * Math.PI / 8.0;
+            HAZARD_COS[i] = Math.cos(angle);
+            HAZARD_SIN[i] = Math.sin(angle);
+        }
+    }
     private @Nullable Vec3 ownHazard;
     private @Nullable Vec3 targetHazard;
     private int hazardsCheckedAt = -100;
@@ -1286,21 +1598,76 @@ final class BotBrain {
      * player sees the edge of the island; this looks along 16 directions out to {@link #HAZARD_RADIUS} blocks.
      */
     private @Nullable Vec3 hazardNear(Vec3 from) {
-        Vec3 best = null;
+        Level level = bot.level();
+        int most = acceptedDrop() + 1;
+        int bestDir = -1;
+        int bestD = HAZARD_RADIUS + 1;
+        BlockPos.MutableBlockPos mpos = new BlockPos.MutableBlockPos();
+        net.minecraft.world.level.chunk.LevelChunk cachedChunk = null;
+        int cachedCx = Integer.MIN_VALUE;
+        int cachedCz = Integer.MIN_VALUE;
+        int baseY = Mth.floor(from.y);
+
         for (int i = 0; i < 16; i++) {
-            double angle = i * Math.PI / 8;
-            Vec3 dir = new Vec3(Math.cos(angle), 0, Math.sin(angle));
+            double cos = HAZARD_COS[i];
+            double sin = HAZARD_SIN[i];
             for (int d = 1; d <= HAZARD_RADIUS; d++) {
-                if (best != null && d >= best.length()) break;
-                BlockPos pos = BlockPos.containing(from.add(dir.scale(d)));
-                if (BotWorld.isDangerous(bot.level(), pos) || BotWorld.isDangerous(bot.level(), pos.below()) || dropAt(pos)) {
-                    best = dir.scale(d);
+                if (d >= bestD) break;
+                int bx = Mth.floor(from.x + cos * d);
+                int bz = Mth.floor(from.z + sin * d);
+                int cx = bx >> 4;
+                int cz = bz >> 4;
+                if (cx != cachedCx || cz != cachedCz) {
+                    cachedChunk = level.getChunk(cx, cz);
+                    cachedCx = cx;
+                    cachedCz = cz;
+                }
+                mpos.set(bx, baseY, bz);
+                net.minecraft.world.level.block.state.BlockState stateAt = cachedChunk.getBlockState(mpos);
+                if (BotWorld.isDangerousState(stateAt)) {
+                    bestDir = i;
+                    bestD = d;
                     break;
                 }
-                if (BotWorld.blocksMovement(bot.level(), pos)) break;
+                boolean blocked = !stateAt.isAir() && !stateAt.getCollisionShape(level, mpos).isEmpty();
+                mpos.set(bx, baseY - 1, bz);
+                net.minecraft.world.level.block.state.BlockState stateBelow = cachedChunk.getBlockState(mpos);
+                if (BotWorld.isDangerousState(stateBelow)) {
+                    bestDir = i;
+                    bestD = d;
+                    break;
+                }
+                if (!blocked) {
+                    boolean drop = true;
+                    if (!stateBelow.getFluidState().isEmpty()
+                        || (!stateBelow.isAir() && !stateBelow.getCollisionShape(level, mpos).isEmpty())) {
+                        drop = false;
+                    } else {
+                        for (int down = 2; down <= most; down++) {
+                            mpos.set(bx, baseY - down, bz);
+                            net.minecraft.world.level.block.state.BlockState st = cachedChunk.getBlockState(mpos);
+                            if (BotWorld.isDangerousState(st)) {
+                                drop = true;
+                                break;
+                            }
+                            if (!st.getFluidState().isEmpty()
+                                || (!st.isAir() && !st.getCollisionShape(level, mpos).isEmpty())) {
+                                drop = false;
+                                break;
+                            }
+                        }
+                    }
+                    if (drop) {
+                        bestDir = i;
+                        bestD = d;
+                        break;
+                    }
+                } else {
+                    break;
+                }
             }
         }
-        return best;
+        return bestDir < 0 ? null : new Vec3(HAZARD_COS[bestDir] * bestD, 0, HAZARD_SIN[bestDir] * bestD);
     }
 
     /**

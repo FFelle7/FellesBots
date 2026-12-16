@@ -91,6 +91,7 @@ public final class BotManager {
             instance = null;
         }
         PlacedBlocks.clear();
+        PlayerGrid.clear();
         NormalWorld.unload();
         Leaderboard.save();
     }

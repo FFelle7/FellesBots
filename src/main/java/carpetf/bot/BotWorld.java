@@ -47,11 +47,17 @@ public final class BotWorld {
 
     /** Lava, fire, magma or a campfire: never walk into it. */
     public static boolean isDangerous(Level level, BlockPos pos) {
-        BlockState state = level.getBlockState(pos);
-        return isLava(level, pos) || state.is(BlockTags.FIRE) || state.is(Blocks.MAGMA_BLOCK) || state.is(BlockTags.CAMPFIRES);
+        return isDangerousState(level.getBlockState(pos));
+    }
+
+    static boolean isDangerousState(BlockState state) {
+        if (state.isAir()) return false;
+        return state.is(Blocks.LAVA) || state.is(Blocks.FIRE) || state.is(BlockTags.FIRE)
+            || state.is(Blocks.MAGMA_BLOCK) || state.is(BlockTags.CAMPFIRES);
     }
 
     public static boolean isLava(Level level, BlockPos pos) {
-        return level.getBlockState(pos).is(Blocks.LAVA) || level.getBlockState(pos).is(Blocks.FIRE);
+        BlockState state = level.getBlockState(pos);
+        return state.is(Blocks.LAVA) || state.is(Blocks.FIRE);
     }
 }

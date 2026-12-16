@@ -281,9 +281,14 @@ public final class Leaderboard {
         Path file = file();
         try {
             Files.createDirectories(file.getParent());
-            try (Writer out = Files.newBufferedWriter(file)) {
-                GSON.toJson(boards, FILE_TYPE, out);
-            }
+            Path tmp = Files.createTempFile(file.getParent(), "leaderboard.", ".tmp");
+            try {
+                try (Writer out = Files.newBufferedWriter(tmp)) {
+                    GSON.toJson(boards, FILE_TYPE, out);
+                }
+                try { Files.move(tmp, file, java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING); }
+                catch (java.nio.file.AtomicMoveNotSupportedException e) { Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING); }
+            } finally { Files.deleteIfExists(tmp); }
         } catch (IOException e) {
             CarpetF.LOGGER.warn("Could not save {}", file, e);
         }

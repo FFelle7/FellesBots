@@ -80,7 +80,10 @@ public final class BotCommand {
                 ? Optional.empty() : Optional.of("You're not in a match."))))
             .then(argument("name", StringArgumentType.word())
                 .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(BotManager.get().names(), builder))
-                .executes(BotCommand::inventory))
+                .executes(BotCommand::inventory)
+                .then(literal("attack").then(literal("continuously").executes(ctx -> setContinuous(ctx, carpetf.bot.FakePlayer.ContinuousAction.ATTACK))))
+                .then(literal("use").then(literal("continuously").executes(ctx -> setContinuous(ctx, carpetf.bot.FakePlayer.ContinuousAction.USE))))
+                .then(literal("stop").executes(ctx -> setContinuous(ctx, carpetf.bot.FakePlayer.ContinuousAction.NONE))))
             .then(literal("remove")
                 .then(argument("bot", StringArgumentType.word())
                     .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
@@ -94,6 +97,23 @@ public final class BotCommand {
 
 
 
+
+    private static int setContinuous(CommandContext<CommandSourceStack> ctx, carpetf.bot.FakePlayer.ContinuousAction action) {
+        String name = StringArgumentType.getString(ctx, "name");
+        var bot = BotManager.get().player(name);
+        if (bot == null) {
+            ctx.getSource().sendFailure(Component.literal("No live bot named " + name + "."));
+            return 0;
+        }
+        bot.setContinuousAction(action);
+        String desc = switch (action) {
+            case ATTACK -> name + " is now attacking continuously.";
+            case USE -> name + " is now using its held item continuously.";
+            case NONE -> name + " returned to normal AI.";
+        };
+        ctx.getSource().sendSuccess(() -> Component.literal(desc), false);
+        return 1;
+    }
 
     private static int teleportAll(CommandSourceStack source, ServerPlayer destination) {
         var level = destination.level();

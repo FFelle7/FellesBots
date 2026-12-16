@@ -222,6 +222,9 @@ public final class FakePlayer extends ServerPlayer {
     private static final boolean SPAWN_ELIGIBILITY = Boolean.getBoolean("carpetf.spawnEligibility");
     public static long spawnEligibilityHits;
 
+    private int spawnsMobsRev;
+    private boolean spawnsMobsCached;
+
     /** Bots fighting in a /botffa arena don't make mobs spawn around them, so hundreds of them stay cheap. */
     public boolean spawnsMobs() {
         // ChunkMap asks once per (player, chunk) pair. In this exact domain the
@@ -233,8 +236,19 @@ public final class FakePlayer extends ServerPlayer {
             spawnEligibilityHits++;
             return true;
         }
-        return manager.arenaFor(this) == null;
+        int rev = Modes.revision();
+        if (spawnsMobsRev != rev) {
+            spawnsMobsCached = manager.arenaFor(this) == null;
+            spawnsMobsRev = rev;
+        }
+        return spawnsMobsCached;
     }
+
+    /** Per-tick spatial grid tracking fields (maintained by {@link PlayerGrid}). */
+    int gridGen;
+    int gridOrder;
+    int gridCx;
+    int gridCz;
 
     /** A client confirms that it arrived in another dimension; a bot has to do that itself. */
     @Override
@@ -243,6 +257,7 @@ public final class FakePlayer extends ServerPlayer {
         if (isChangingDimension()) {
             hasChangedDimension();
         }
+        PlayerGrid.syncBotPosition(this);
         return result;
     }
 
@@ -250,6 +265,18 @@ public final class FakePlayer extends ServerPlayer {
     void despawn(Component reason) {
         BotNotices.quietly(() -> connection.onDisconnect(new DisconnectionDetails(reason)));
     }
+
+    public enum ContinuousAction { NONE, ATTACK, USE }
+    private ContinuousAction continuousAction = ContinuousAction.NONE;
+
+    public void setContinuousAction(ContinuousAction action) {
+        if (this.continuousAction == ContinuousAction.USE && action != ContinuousAction.USE) {
+            releaseUsingItem();
+        }
+        this.continuousAction = action;
+    }
+
+    public ContinuousAction continuousAction() { return continuousAction; }
 
     @Override
     public void tick() {
@@ -260,15 +287,45 @@ public final class FakePlayer extends ServerPlayer {
             level().getChunkSource().move(this);
         }
         if (isAlive()) {
-            brain.tick();
-            brain.avoidDanger();
-            brain.finishInputs();
-            if (!DebugLog.TRACED.isEmpty() && DebugLog.TRACED.contains(getGameProfile().name())) DebugLog.traceTick(this, brain);
+            if (continuousAction != ContinuousAction.NONE) {
+                tickContinuousAction();
+                brain.finishInputs();
+            } else {
+                brain.tick();
+                brain.avoidDanger();
+                brain.finishInputs();
+                if (!DebugLog.TRACED.isEmpty() && DebugLog.TRACED.contains(getGameProfile().name())) DebugLog.traceTick(this, brain);
+            }
             applyClientMovementRules();
         }
         super.tick();
         // Normally driven by the client connection's tick, which bots don't have.
         doTick();
+        PlayerGrid.syncBotPosition(this);
+    }
+
+    private void tickContinuousAction() {
+        this.xxa = 0f;
+        this.zza = 0f;
+        this.setSprinting(false);
+        if (continuousAction == ContinuousAction.ATTACK) {
+            if (getAttackStrengthScale(0f) >= 0.9f) {
+                net.minecraft.world.phys.Vec3 eye = getEyePosition();
+                net.minecraft.world.phys.Vec3 end = eye.add(getLookAngle().scale(3.0));
+                var box = getBoundingBox().expandTowards(getLookAngle().scale(3.0)).inflate(0.5);
+                var hit = net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
+                        this, eye, end, box, e -> !e.isSpectator() && e.isPickable() && e != this, 9.0);
+                if (hit != null) {
+                    attack(hit.getEntity());
+                }
+                swing(net.minecraft.world.InteractionHand.MAIN_HAND, net.minecraft.world.item.component.SwingAnimation.DEFAULT, false);
+                resetAttackStrengthTicker();
+            }
+        } else if (continuousAction == ContinuousAction.USE) {
+            if (!isUsingItem()) {
+                gameMode.useItem(this, level(), getMainHandItem(), net.minecraft.world.InteractionHand.MAIN_HAND);
+            }
+        }
     }
 
     /**
