@@ -35,6 +35,11 @@ public final class BotInventoryMenu extends Menu {
     }
 
     @Override
+    protected boolean allowed() {
+        return isAdmin(player);
+    }
+
+    @Override
     protected Component title() {
         FakePlayer bot = BotManager.get().player(name);
         if (bot == null) return Component.literal(name + " · gone");

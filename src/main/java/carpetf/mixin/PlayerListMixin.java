@@ -2,12 +2,16 @@ package carpetf.mixin;
 
 import carpetf.bot.BotManager;
 import carpetf.bot.FakePlayer;
+import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
+import com.llamalad7.mixinextras.sugar.Local;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.players.NameAndId;
 import net.minecraft.server.players.PlayerList;
+import net.minecraft.server.players.UserNameToIdResolver;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import org.jspecify.annotations.Nullable;
@@ -18,11 +22,13 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
  * A player leaving mid-duel gets their own items back before their data is saved, not the kit.
  * Also skips iterating {@link FakePlayer}s during {@link PlayerList#broadcast} because every bot uses
  * {@code FakeConnection}, whose {@code send()} is a strict no-op.
+ * Bots leave nothing behind on disk: a bot shares its name-based id with an offline-mode player of the same name.
  */
 @Mixin(PlayerList.class)
 public abstract class PlayerListMixin {
@@ -35,6 +41,29 @@ public abstract class PlayerListMixin {
     @Inject(method = "placeNewPlayer", at = @At("TAIL"))
     private void carpetf$dirtyRealOnJoin(CallbackInfo ci) {
         this.carpetf$realDirty = true;
+    }
+
+    /** A respawn swaps the player object without changing how many there are, so the size check can't notice it. */
+    @Inject(method = "respawn", at = @At("RETURN"))
+    private void carpetf$dirtyRealOnRespawn(CallbackInfoReturnable<ServerPlayer> cir) {
+        this.carpetf$realDirty = true;
+    }
+
+    /**
+     * Vanilla would write the bot's kit, position, statistics and advancements over the files of the player with that
+     * name on an offline-mode server (their inventory would be gone), three files per bot each time.
+     */
+    @Inject(method = "save", at = @At("HEAD"), cancellable = true)
+    private void carpetf$neverSaveBots(ServerPlayer player, CallbackInfo ci) {
+        if (player instanceof FakePlayer) ci.cancel();
+    }
+
+    /** Else /op, /ban and /whitelist would find the bot's id for a real player's name, also after the bot is gone. */
+    @WrapWithCondition(
+            method = "placeNewPlayer",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/server/players/UserNameToIdResolver;add(Lnet/minecraft/server/players/NameAndId;)V"))
+    private boolean carpetf$keepBotsOutOfNameCache(UserNameToIdResolver cache, NameAndId who, @Local(argsOnly = true) ServerPlayer player) {
+        return !(player instanceof FakePlayer);
     }
 
     @Inject(method = "remove", at = @At("HEAD"))

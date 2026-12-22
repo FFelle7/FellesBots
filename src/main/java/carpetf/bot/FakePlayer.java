@@ -57,7 +57,7 @@ public final class FakePlayer extends ServerPlayer {
         BotNotices.quietly(() -> server.getPlayerList().placeNewPlayer(new FakeConnection(), bot,
             new CommonListenerCookie(profile, 0, bot.clientInformation(), false)));
 
-        // placeNewPlayer restores saved player data (position, health...), so reset to a clean spawn.
+        // Bots have no saved data (see PlayerListMixin): placeNewPlayer puts them at the world spawn.
         bot.teleportTo(at.level(), at.pos().x, at.pos().y, at.pos().z, Set.of(), at.yaw(), at.pitch(), true);
         bot.setYHeadRot(at.yaw());
         bot.unsetRemoved();
@@ -230,7 +230,8 @@ public final class FakePlayer extends ServerPlayer {
         // ChunkMap asks once per (player, chunk) pair. In this exact domain the
         // only source of arenas, Mode.arena, has no owner. Vanilla still applies
         // its spectator and distance checks for every pair and in the same order.
-        BotManager manager = BotManager.get();
+        BotManager manager = BotManager.current();
+        if (manager == null) return true;
         if (SPAWN_ELIGIBILITY && getClass() == FakePlayer.class
                 && level().getServer().isSameThread() && Modes.unmanaged()) {
             spawnEligibilityHits++;
@@ -281,8 +282,9 @@ public final class FakePlayer extends ServerPlayer {
     @Override
     public void tick() {
         MinecraftServer server = level().getServer();
-        // Real players resync chunk tracking from their movement packets; bots have none.
-        if (server.getTickCount() % 10 == 0) {
+        // Real players resync chunk tracking from their movement packets; bots have none. Spread over the ticks, or
+        // hundreds of bots would all do it on the same one.
+        if ((server.getTickCount() + getId()) % 10 == 0) {
             connection.resetPosition();
             level().getChunkSource().move(this);
         }
@@ -366,7 +368,8 @@ public final class FakePlayer extends ServerPlayer {
             getInventory().clearContent();
         }
         super.die(cause);
-        BotManager.get().onBotDied(this);
+        BotManager manager = BotManager.current();
+        if (manager != null) manager.onBotDied(this);
     }
 
     @Override
@@ -382,6 +385,7 @@ public final class FakePlayer extends ServerPlayer {
     @Override
     public void disconnect() {
         super.disconnect();
-        BotManager.get().onBotLeft(this);
+        BotManager manager = BotManager.current();
+        if (manager != null) manager.onBotLeft(this);
     }
 }

@@ -32,7 +32,7 @@ public final class BotManager {
     private static final int RESPAWN_DELAY_TICKS = 40;
     private static final int RANDOM_NAME_ATTEMPTS = 20;
 
-    private static @Nullable BotManager instance;
+    private static volatile @Nullable BotManager instance;
 
     /** @param player the live entity, or null while waiting to respawn */
     private record Bot(String name, BotSettings settings, SpawnPoint spawn, @Nullable FakePlayer player) {
@@ -64,10 +64,22 @@ public final class BotManager {
     }
 
     public static BotManager get() {
-        if (instance == null) {
+        BotManager manager = instance;
+        if (manager == null) {
             throw new IllegalStateException("F-Bots: no server is running");
         }
+        return manager;
+    }
+
+    /** The bot manager, or null when no server is running (or it is stopping and the bots are gone). */
+    public static @Nullable BotManager current() {
         return instance;
+    }
+
+    /** Whether there is any bot, alive or waiting to respawn. */
+    public static boolean hasBots() {
+        BotManager manager = instance;
+        return manager != null && !manager.bots.isEmpty();
     }
 
     /** Whether the bot manager is up (the server has started and not stopped). */
@@ -79,6 +91,7 @@ public final class BotManager {
         KitRegistry.load(server);
         PlayerKits.load();
         NormalWorld.load(server);
+        PlayerRecovery.load(server);
         BotOptions.load();
         Leaderboard.load();
         instance = new BotManager(server);
@@ -94,6 +107,14 @@ public final class BotManager {
         PlayerGrid.clear();
         NormalWorld.unload();
         Leaderboard.save();
+    }
+
+    /** After {@link #stop}, once every player is saved and gone: nothing of this server is kept for the next one. */
+    public static void stopped() {
+        PlayerRecovery.unload();
+        DebugLog.clear();
+        carpetf.menu.Menu.clear();
+        carpetf.spectate.Ghosts.clear();
     }
 
     public MinecraftServer server() {
@@ -272,6 +293,13 @@ public final class BotManager {
     /** True for bots that belong to a mode (they're managed by it, not by hand). */
     public boolean managed(String name) {
         return Modes.owns(name) || Royale.ownsBot(name);
+    }
+
+    /** The combat engine changed: every live bot works out again how it plays. */
+    void refreshSkills() {
+        for (Bot bot : bots.values()) {
+            if (bot.player() != null) bot.player().setSettings(bot.player().settings());
+        }
     }
 
     void onBotDied(FakePlayer player) {

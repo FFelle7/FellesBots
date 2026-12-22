@@ -29,7 +29,8 @@ spawn, kits for players, queues and parties all live in **Riftlands PvP** (comma
 | `/bot <name>` | Operators (1.1.3): the bot's whole inventory (armor, offhand, inventory, hotbar with the held slot marked), read only, its tier and kit in the title, health, effects and target on the info item; kept up to date while open |
 | `/bot spawn <tier> [kit] [name]` | Operators: a bot where the command runs (for command blocks and the console) |
 | `/bot remove <name\|all>` | Operators |
-| `/bot leave` | Leave the match you're in (any mode) |
+| `/bot debug <name>` | Operators: what a bot is doing and why, once a second (repeat to stop) |
+| `/bot leave` | Everyone: leave the match you're in (any mode) |
 | `/royale leave`, `/royale stop` | Rift Royale |
 | `/kill players`, `/kill items`, `/tpalll [player]` | Operators |
 
@@ -37,6 +38,28 @@ Kits (`carpetf/kits.yml`): beast, dia-smp, dia-v2, axe, smp, vanilla (crystal), 
 nethop and mace.
 
 `CARPETF_ZONES=1 .\gradlew.bat runServer --offline` runs the zone containment tests (`ZONETEST` lines).
+
+## Unreleased: nothing of yours gets lost
+
+- **Your inventory survives a crash.** While a Royale has your things, a copy (inventory, selected slot, game mode and
+  place) waits in `<world>/carpetf_recovery/<uuid>.json`. If the server dies in the middle of a match, or you are dead
+  when it ends, you get everything back when you next join or respawn. Without a saved copy you don't go in. A copy that
+  can't be read is renamed to `….damaged-<time>` and never applied halfway, so an operator can still look at it.
+- **Bots leave player files alone.** A bot no longer writes player data, statistics or advancements, so one that shares a
+  name with a player can't overwrite theirs. It also stays out of the name cache.
+- **Damaged files are kept.** An unreadable `leaderboards.json` or `carpetf_normal.json` is renamed instead of being
+  overwritten with an empty one. Files are written to a temporary file first and then swapped in.
+- `/bot leave` works for everyone and `/bot debug <name>` is a command of its own. Every admin menu checks for operator on
+  each click, not only when it opens.
+- An error in one match ends that match. The server and the other matches carry on.
+- Explosions outside an arena can't break the floor and walls inside it.
+- Experience orbs last their usual five minutes again while there are no bots (15 seconds with bots).
+- After a respawn or a dimension change you hear and see nearby effects again with 16 or more in the player list.
+- The second overworld (`carpetf:normal`) is only created with a mod that uses it (one that depends on `carpetf`, or
+  Riftlands), or where someone has already been in it. `-Dcarpetf.normalWorld=true` forces it on.
+- Leaderboards keep every player, but at most 1,000 bots per kit: the best 100 and the most recent.
+- Spawning a bot is cheaper: bots no longer count towards advancements.
+
 ## 1.1.13: the champion form
 
 `carpetf.bot.Champion` gives one bot far more than a player has, for Riftlands PvP's "Fight the Final Boss"
@@ -254,6 +277,24 @@ run it on another PC. Watch `/tick query`: below 20 TPS the bots move slower tha
 ```
 ./gradlew build
 ```
+The build also runs the checks that need no server (`./gradlew unitTest`).
+
+## Testing safety and load
+- `CARPETF_SAFETY=1`: crash and death in the middle of a match, damaged files, bots with a player's name, effects after a
+  respawn, orbs, hooks after changing worlds (`SAFETYTEST` lines).
+- `CARPETF_LOAD="500,40,120,arena"` (bots, seconds, radius, `arena` or `open`): how long ticks take with that many bots
+  fighting, as one `LOADTEST` line. `arena` tells them where to fight, like a real match. `open` is loose bots among the
+  world's animals and monsters. Run it alone, with nothing else busy on the computer.
+
+- `CARPETF_PARITY=1`: 120 bots fight among mobs while the game's own search for the nearest player and the faster one answer the
+  same 325,080 questions. One `PARITY` line; any different answer fails.
+- `src/test/java/carpetf/vanilla` is a small separate test mod. It knows nothing about F-Bots, so the same test also runs on plain
+  Minecraft, and it is never in the JAR. `./gradlew testClasses` builds it; put `build/classes/java/test` and `build/resources/test`
+  in front of a dev server's class path. Use a throwaway world.
+  - `CARPETF_VANILLA=9000` (ticks): one ordinary player at night, no bots. Counts the mobs that appear, vanish and hunt the
+    player (`VANILLA` line). With and without F-Bots the numbers have to agree, apart from chance.
+  - `CARPETF_GUESTS=10`: that many players join over the network, read everything the server sends and walk around, next to any
+    other test (`GUESTS` line). Needs `online-mode=false` and `white-list=false`, so keep `server-ip=127.0.0.1`.
 
 ## Testing what idle bots do
 - `CARPETF_ROAM=1`: wandering on a platform and on natural ground (`ROAMTEST` lines).

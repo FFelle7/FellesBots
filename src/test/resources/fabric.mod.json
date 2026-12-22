@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "carpetf-vanilla-tests",
+  "version": "1",
+  "name": "F-Bots tests without bots",
+  "description": "Test only. Never shipped.",
+  "environment": "*",
+  "entrypoints": { "main": ["carpetf.vanilla.VanillaTests"] }
+}

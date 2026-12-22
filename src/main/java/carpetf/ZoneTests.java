@@ -193,6 +193,20 @@ final class ZoneTests {
                 "wall kept=" + wallKept + " base kept=" + (level.getBlockState(base) == baseBefore)
                     + " inside surface broken=" + level.getBlockState(surface).isAir());
         });
+        // 6b. The same blast from just outside the arena: what is inside stays, what is outside goes.
+        then(2, () -> {
+            int y = (int) Math.floor(bot.getY());
+            BlockPos wallBase = new BlockPos(5007, y - 2, 4994), open = new BlockPos(5011, y, 4994);
+            // Nothing in the way, so only the rules keep the base.
+            level.setBlockAndUpdate(wallBase, Blocks.DIRT.defaultBlockState());
+            for (int x = 5007; x <= 5009; x++) level.setBlockAndUpdate(new BlockPos(x, y - 1, 4994), Blocks.AIR.defaultBlockState());
+            level.setBlockAndUpdate(open, Blocks.DIRT.defaultBlockState());
+            var baseBefore = level.getBlockState(wallBase);
+            boolean protectedBase = !zone.mayExplode(wallBase);
+            level.explode(null, 5009.5, y - 0.5, 4994.5, 6f, Level.ExplosionInteraction.TNT);
+            result("explosion-from-outside", level.getBlockState(wallBase) == baseBefore && level.getBlockState(open).isAir(),
+                "base protected=" + protectedBase + " kept=" + (level.getBlockState(wallBase) == baseBefore) + " outside block broken=" + level.getBlockState(open).isAir());
+        });
         // 7. No portals while zoned.
         then(1, () -> result("portal", !bot.canUsePortal(false), "canUsePortal=" + bot.canUsePortal(false)));
         // 8. Released: free to leave again.

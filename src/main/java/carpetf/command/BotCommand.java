@@ -36,7 +36,7 @@ import static net.minecraft.commands.Commands.literal;
  * /bot debug &lt;name&gt;                    operators: what the bot is doing and why, once a second (again to stop)
  * /bot spawn &lt;tier&gt; [kit] [name]       operators: a bot where the command runs (for command blocks and the console)
  * /bot remove &lt;name|all&gt;              operators
- * /bot leave                           leave the match you're in (any mode)
+ * /bot leave                           everyone: leave the match you're in (any mode)
  * </pre>
  */
 public final class BotCommand {
@@ -56,16 +56,9 @@ public final class BotCommand {
             .then(literal("players").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS)).executes(BotCommand::killPlayers))
             .then(literal("items").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS)).executes(BotCommand::killItems)));
         dispatcher.register(literal("bot")
-            .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
-            .executes(BotCommand::openMenu)
-            .then(literal("spawn")
-                .then(argument("tier", StringArgumentType.word())
-                    .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(Arrays.stream(Tier.values()).map(Tier::id), builder))
-                    .executes(ctx -> spawn(ctx, KitRegistry.defaultKit(), null))
-                    .then(argument("kit", StringArgumentType.word())
-                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(KitRegistry.names(), builder))
-                        .executes(ctx -> spawn(ctx, kit(ctx), null))
-                        .then(literal("debug").then(argument("bot", StringArgumentType.word())
+            .executes(ctx -> Commands.hasPermission(Commands.LEVEL_GAMEMASTERS).test(ctx.getSource())
+                ? openMenu(ctx) : 0)
+            .then(literal("debug").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS)).then(argument("bot", StringArgumentType.word())
                 .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(BotManager.get().names(), builder))
                 .executes(ctx -> {
                     String name = StringArgumentType.getString(ctx, "bot");
@@ -74,17 +67,24 @@ public final class BotCommand {
                         + (on ? ": a line a second on what it does and why, and what it thinks of its opponent." : ".")), false);
                     return 1;
                 })))
-            .then(argument("name", StringArgumentType.word())
+            .then(literal("spawn").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                .then(argument("tier", StringArgumentType.word())
+                    .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(Arrays.stream(Tier.values()).map(Tier::id), builder))
+                    .executes(ctx -> spawn(ctx, KitRegistry.defaultKit(), null))
+                    .then(argument("kit", StringArgumentType.word())
+                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(KitRegistry.names(), builder))
+                        .executes(ctx -> spawn(ctx, kit(ctx), null))
+                        .then(argument("name", StringArgumentType.word())
                             .executes(ctx -> spawn(ctx, kit(ctx), StringArgumentType.getString(ctx, "name")))))))
             .then(literal("leave").executes(ctx -> result(ctx, carpetf.bot.Modes.leave(ctx.getSource().getPlayerOrException())
                 ? Optional.empty() : Optional.of("You're not in a match."))))
-            .then(argument("name", StringArgumentType.word())
+            .then(argument("name", StringArgumentType.word()).requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                 .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(BotManager.get().names(), builder))
                 .executes(BotCommand::inventory)
                 .then(literal("attack").then(literal("continuously").executes(ctx -> setContinuous(ctx, carpetf.bot.FakePlayer.ContinuousAction.ATTACK))))
                 .then(literal("use").then(literal("continuously").executes(ctx -> setContinuous(ctx, carpetf.bot.FakePlayer.ContinuousAction.USE))))
                 .then(literal("stop").executes(ctx -> setContinuous(ctx, carpetf.bot.FakePlayer.ContinuousAction.NONE))))
-            .then(literal("remove")
+            .then(literal("remove").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                 .then(argument("bot", StringArgumentType.word())
                     .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
                         Stream.concat(Stream.of(ALL), BotManager.get().names().stream()), builder))

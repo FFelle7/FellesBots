@@ -1,16 +1,21 @@
 package carpetf.mixin;
 
 import carpetf.bot.FakePlayer;
+import carpetf.bot.MobCap;
 import carpetf.bot.Modes;
+import carpetf.bot.SpawnCrowd;
 import com.google.common.collect.ImmutableList;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import net.minecraft.server.level.ChunkMap;
+import net.minecraft.server.level.DistanceManager;
 import net.minecraft.server.level.PlayerMap;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.level.ChunkPos;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -28,9 +33,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * {@code getPlayersCloseForSpawning} only inspect eligible players across the ~2,000 loaded chunks per tick.
  */
 @Mixin(ChunkMap.class)
-public abstract class ChunkMapMixin {
+public abstract class ChunkMapMixin implements SpawnCrowd {
     @Shadow @Final private ServerLevel level;
     @Shadow @Final private PlayerMap playerMap;
+
+    @Shadow
+    public abstract DistanceManager getDistanceManager();
 
     @Shadow
     protected abstract boolean playerIsCloseEnoughForSpawning(ServerPlayer player, ChunkPos pos);
@@ -60,6 +68,26 @@ public abstract class ChunkMapMixin {
             this.carpetf$spawnListAllSize = size;
         }
         return this.carpetf$spawningPlayers;
+    }
+
+    @Override
+    public @Nullable MobCap carpetf$mobCap() {
+        if (this.playerMap.getAllPlayers().size() < 16) return null;
+        ArrayList<ServerPlayer> eligible = this.carpetf$eligibleSpawningPlayers();
+        int count = 0;
+        double[] x = new double[eligible.size()], z = new double[eligible.size()];
+        for (int i = 0, n = eligible.size(); i < n; i++) {
+            ServerPlayer p = eligible.get(i);
+            if (p.isSpectator()) continue;
+            x[count] = p.getX();
+            z[count++] = p.getZ();
+        }
+        return new MobCap(x, z, count, MobCategory.values().length);
+    }
+
+    @Override
+    public boolean carpetf$mayHavePlayers(ChunkPos pos) {
+        return this.getDistanceManager().hasPlayersNearby(pos.pack()).toBoolean(true);
     }
 
     @Inject(method = "playerIsCloseEnoughForSpawning", at = @At("HEAD"), cancellable = true)

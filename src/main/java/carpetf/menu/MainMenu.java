@@ -16,6 +16,11 @@ public final class MainMenu extends Menu {
     }
 
     @Override
+    protected boolean allowed() {
+        return isAdmin(player);
+    }
+
+    @Override
     protected Component title() {
         return Component.literal("F-Bots");
     }

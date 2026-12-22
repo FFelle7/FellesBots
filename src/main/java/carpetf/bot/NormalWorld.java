@@ -7,6 +7,11 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
+import net.fabricmc.fabric.api.resource.v1.ResourceLoader;
+import net.fabricmc.fabric.api.resource.v1.pack.PackActivationType;
+import net.fabricmc.loader.api.FabricLoader;
+import net.fabricmc.loader.api.ModContainer;
+import net.fabricmc.loader.api.metadata.ModMetadata;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.core.registries.Registries;
@@ -27,9 +32,10 @@ import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryIteratorException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -79,6 +85,43 @@ public final class NormalWorld {
     private static @Nullable Path file;
 
     private NormalWorld() {
+    }
+
+    /**
+     * Called from the mod initializer. Worlds only get this dimension where something can send players to it:
+     * {@code /normal} is a command of the PvP mods built on F-Bots, and without one it would be an unused world in every
+     * save. It also stays wherever someone has been in it, so what they built there never goes missing.
+     */
+    public static void addDimension() {
+        FabricLoader loader = FabricLoader.getInstance();
+        if (!Boolean.getBoolean("carpetf.normalWorld")
+            && loader.getAllMods().stream().map(ModContainer::getMetadata).noneMatch(NormalWorld::usesBots)
+            && !usedIn(loader.getGameDir()) && !usedIn(loader.getGameDir().resolve("saves"))) {
+            return;
+        }
+        loader.getModContainer("carpetf").ifPresent(own -> ResourceLoader.registerBuiltinPack(
+            Identifier.fromNamespaceAndPath("carpetf", "normal_world"), own, PackActivationType.ALWAYS_ENABLED));
+    }
+
+    private static boolean usesBots(ModMetadata mod) {
+        return mod.getId().startsWith("riftlands")
+            || mod.getDependencies().stream().anyMatch(d -> d.getKind().isPositive() && d.getModId().equals("carpetf"));
+    }
+
+    /** Whether one of the worlds in {@code folder} has had a player in the normal world. */
+    static boolean usedIn(Path folder) {
+        if (!Files.isDirectory(folder)) return false;
+        try (DirectoryStream<Path> worlds = Files.newDirectoryStream(folder)) {
+            for (Path world : worlds) {
+                Path file = world.resolve(FILE);
+                // Every world used to get the file; an empty one is just "{}".
+                if (Files.isRegularFile(file) && Files.size(file) > 4) return true;
+            }
+        } catch (IOException | DirectoryIteratorException e) {
+            CarpetF.LOGGER.warn("Could not look for worlds in {}; keeping the normal world", folder, e);
+            return true;
+        }
+        return false;
     }
 
     // --- /normal ---
@@ -175,8 +218,9 @@ public final class NormalWorld {
         return new SpawnPoint(level, Duel.ground(level, Vec3.atBottomCenterOf(pos)), spawn.yaw(), spawn.pitch());
     }
 
-    private static @Nullable ServerLevel level(MinecraftServer server, String id) {
-        return server.getLevel(ResourceKey.create(Registries.DIMENSION, Identifier.parse(id)));
+    private static @Nullable ServerLevel level(MinecraftServer server, @Nullable String id) {
+        Identifier dimension = id == null ? null : Identifier.tryParse(id);
+        return dimension == null ? null : server.getLevel(ResourceKey.create(Registries.DIMENSION, dimension));
     }
 
     /** The mount the player is on and their pets nearby that aren't told to sit. */
@@ -268,7 +312,9 @@ public final class NormalWorld {
         State state = STATES.get(player.getUUID());
         if (state == null || state.home == null) return;
         ServerPlayer.RespawnConfig config = state.homeRespawn == null ? null
-            : ServerPlayer.RespawnConfig.CODEC.parse(ops(player), state.homeRespawn).result().orElse(null);
+            : ServerPlayer.RespawnConfig.CODEC.parse(ops(player), state.homeRespawn)
+                .resultOrPartial(e -> CarpetF.LOGGER.warn("{}'s old respawn point can't be read ({}); they get the world spawn: {}",
+                    Duel.name(player), e, state.homeRespawn)).orElse(null);
         player.setRespawnPosition(config, false);
         state.home = null;
         state.homeRespawn = null;
@@ -343,9 +389,14 @@ public final class NormalWorld {
         if (!Files.exists(file)) return;
         try {
             JsonObject root = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject();
-            root.entrySet().forEach(e -> STATES.put(UUID.fromString(e.getKey()), GSON.fromJson(e.getValue(), State.class)));
+            for (Map.Entry<String, JsonElement> e : root.entrySet()) {
+                State state = GSON.fromJson(e.getValue(), State.class);
+                if (state != null) STATES.put(UUID.fromString(e.getKey()), state);
+            }
         } catch (IOException | RuntimeException e) {
-            CarpetF.LOGGER.error("Could not read {}", file, e);
+            CarpetF.LOGGER.error("Could not read all of {}", file, e);
+            // The next save would wipe the rest: the way home and the old respawn point of everyone in the normal world.
+            if (SafeFiles.setAside(file) == null) file = null;
         }
     }
 
@@ -358,11 +409,13 @@ public final class NormalWorld {
     private static void save() {
         if (file == null) return;
         JsonObject root = new JsonObject();
-        STATES.forEach((id, state) -> root.add(id.toString(), GSON.toJsonTree(state)));
+        STATES.forEach((id, state) -> {
+            if (state.home != null || state.normal != null) root.add(id.toString(), GSON.toJsonTree(state));
+        });
+        // Most worlds never use it, so they don't get a file for it either.
+        if (root.isEmpty() && !Files.exists(file)) return;
         try {
-            Path temp = file.resolveSibling(FILE + ".tmp");
-            Files.writeString(temp, GSON.toJson(root), StandardCharsets.UTF_8);
-            Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
+            SafeFiles.write(file, GSON.toJson(root), false);
         } catch (IOException e) {
             CarpetF.LOGGER.error("Could not save {}", file, e);
         }

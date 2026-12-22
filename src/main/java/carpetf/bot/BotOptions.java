@@ -17,13 +17,16 @@ import java.util.stream.Collectors;
 
 import net.minecraft.util.RandomSource;
 
-/** Server-wide bot toggles, saved in config/carpetf/options.properties so they survive restarts. */
+/**
+ * Server-wide bot toggles, saved in config/carpetf/options.properties so they survive restarts. In singleplayer the
+ * client's screens change them from the render thread while the server thread reads them.
+ */
 public final class BotOptions {
     private static final String RANDOM_NAMES = "random-names";
     private static final String CLEANUP = "cleanup";
     private static final String RANDOM_TIERS = "random-tiers";
 
-    private static boolean fightRtp;
+    private static volatile boolean fightRtp;
 
     public static boolean fightRtp() {
         return fightRtp;
@@ -38,7 +41,7 @@ public final class BotOptions {
      * 1.1.6: the classic (1.1.4) combat engine for every bot: no tactical layer, no lapses, 1.1.4 first hit, S-taps,
      * routine webs and T5 clicks. Off = the tactical engine. Applies to live bots at once.
      */
-    private static boolean classicEngine;
+    private static volatile boolean classicEngine;
 
     public static boolean classicEngine() {
         return classicEngine;
@@ -47,16 +50,12 @@ public final class BotOptions {
     public static void setClassicEngine(boolean value) {
         classicEngine = value;
         save();
-        if (BotManager.running()) {
-            BotManager manager = BotManager.get();
-            for (String name : manager.names()) {
-                FakePlayer bot = manager.player(name);
-                if (bot != null) bot.setSettings(bot.settings());
-            }
-        }
+        BotManager manager = BotManager.current();
+        // Runs right away on the server thread, else as soon as that thread gets to it.
+        if (manager != null) manager.server().execute(manager::refreshSkills);
     }
 
-    private static boolean dropLoot;
+    private static volatile boolean dropLoot;
 
     public static boolean dropLoot() {
         return dropLoot;
@@ -67,10 +66,10 @@ public final class BotOptions {
         save();
     }
 
-    private static boolean randomNames;
-    private static boolean cleanup = true;
-    /** The tiers a "random" or "mixed" tier picks from (FFA, Rift Royale). Never empty. */
-    private static final Set<Tier> randomTiers = EnumSet.range(Tier.T5, Tier.T0);
+    private static volatile boolean randomNames;
+    private static volatile boolean cleanup = true;
+    /** The tiers a "random" or "mixed" tier picks from (FFA, Rift Royale). Never empty, and never changed in place. */
+    private static volatile Set<Tier> randomTiers = EnumSet.range(Tier.T5, Tier.T0);
 
     /** The tiers random-tier bots are drawn from, weakest first. */
     public static List<Tier> randomTiers() {
@@ -82,15 +81,14 @@ public final class BotOptions {
     }
 
     /** Adds or removes a tier from the random pool; the last one can't be removed. @return false if refused */
-    public static boolean toggleRandomTier(Tier tier) {
-        if (randomTiers.contains(tier)) {
-            if (randomTiers.size() == 1) {
-                return false;
-            }
-            randomTiers.remove(tier);
-        } else {
-            randomTiers.add(tier);
+    public static synchronized boolean toggleRandomTier(Tier tier) {
+        Set<Tier> changed = EnumSet.copyOf(randomTiers);
+        if (!changed.remove(tier)) {
+            changed.add(tier);
+        } else if (changed.isEmpty()) {
+            return false;
         }
+        randomTiers = changed;
         save();
         return true;
     }
@@ -158,12 +156,11 @@ public final class BotOptions {
         Arrays.stream(props.getProperty(RANDOM_TIERS, "").split(",")).map(String::trim)
             .forEach(id -> Tier.byId(id).ifPresent(pool::add));
         if (!pool.isEmpty()) {
-            randomTiers.clear();
-            randomTiers.addAll(pool);
+            randomTiers = pool;
         }
     }
 
-    private static void save() {
+    private static synchronized void save() {
         Properties props = new Properties();
         props.setProperty(RANDOM_NAMES, Boolean.toString(randomNames));
         props.setProperty("fight-rtp", Boolean.toString(fightRtp));

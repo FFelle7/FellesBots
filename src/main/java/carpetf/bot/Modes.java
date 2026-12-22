@@ -154,7 +154,7 @@ public final class Modes {
                 CarpetF.LOGGER.error("{} failed; ending it", mode.title(), e);
                 running = false;
             }
-            if (!running) end(mode);
+            if (!running) endLogged(mode);
         }
     }
 
@@ -172,8 +172,20 @@ public final class Modes {
 
     /** Server stop: every mode puts everything back before the world saves. */
     static void stopAll() {
-        for (Mode mode : List.copyOf(ACTIVE)) end(mode);
+        for (Mode mode : List.copyOf(ACTIVE)) {
+            endLogged(mode);
+        }
         CLAIMS.clear();
+        clearCache();
+    }
+
+    /** One mode that can't clean up after itself takes neither the server nor the other modes down with it. */
+    private static void endLogged(Mode mode) {
+        try {
+            end(mode);
+        } catch (RuntimeException e) {
+            CarpetF.LOGGER.error("{} failed to end", mode.title(), e);
+        }
     }
 
     /** @return null if no mode has a say, else whether the damage goes through */

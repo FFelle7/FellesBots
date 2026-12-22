@@ -145,7 +145,9 @@ final class TacticalLayer {
 
     private void switchTo(Objective o, float score, Skill skill) {
         closeOutcome(skill);
-        DebugLog.note(bot, "tactic " + objective + " -> " + o + String.format(Locale.ROOT, " (%.2f) %s", score, scoresText()));
+        if (DebugLog.watching(bot)) {
+            DebugLog.note(bot, "tactic " + objective + " -> " + o + String.format(Locale.ROOT, " (%.2f) %s", score, scoresText()));
+        }
         objective = o;
         current = score;
         committedUntil = bot.tickCount + (o == Objective.BAIT ? 8 : o == Objective.DISENGAGE ? 12 : 8);

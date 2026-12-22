@@ -7,6 +7,7 @@ ZONETEST break PASS outside broke=false inside broke=true
 ZONETEST mayInteract PASS out=false in=true aboveCeiling=false
 ZONETEST place PASS outside=Fail[] inside=Success[swingSource=PREDICTED, itemContext=ItemContext[wasItemInteraction=true, heldItemTransformedTo=7 minecraft:stone]]
 ZONETEST explosion PASS wall kept=true base kept=true inside surface broken=true
+ZONETEST explosion-from-outside PASS base protected=true kept=true outside block broken=true
 ZONETEST portal PASS canUsePortal=false
 ZONETEST release PASS at 5020.50 -58.77 5000.50
-ZONETEST DONE pass=10 fail=0
+ZONETEST DONE pass=11 fail=0

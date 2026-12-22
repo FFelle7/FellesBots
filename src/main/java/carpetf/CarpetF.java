@@ -30,6 +30,7 @@ public final class CarpetF implements ModInitializer {
         carpetf.spectate.ItemHooks.register(carpetf.bot.Royale::useBeacon);
         carpetf.bot.Royale.registerTicket();
         carpetf.bot.BotChunks.registerTicket();
+        carpetf.bot.NormalWorld.addDimension();
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents.CHUNK_LOAD.register((level, chunk, fresh) ->
             carpetf.bot.Royale.chunkLoaded(level, chunk));
         TestHarness.install();
@@ -38,6 +39,9 @@ public final class CarpetF implements ModInitializer {
         carpetf.bot.RoamTests.install();
         carpetf.bot.BorderTests.install();
         carpetf.bot.SkillTests.install();
+        carpetf.bot.LoadTests.install();
+        carpetf.bot.ParityTests.install();
+        carpetf.bot.SafetyTests.install();
         // Every mode puts players and blocks back, and bots are removed, before the world saves.
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
             carpetf.bot.Royale.stop();
@@ -46,6 +50,7 @@ public final class CarpetF implements ModInitializer {
             carpetf.bot.BlockJournal.clearAll();
             carpetf.zone.Zones.clear();
         });
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> BotManager.stopped());
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             BotManager.tickIfRunning();
             carpetf.bot.Royale.tickIfRunning();
@@ -55,8 +60,11 @@ public final class CarpetF implements ModInitializer {
             carpetf.spectate.Ghosts.tick(server);
             carpetf.bot.BotChunks.tick(server);
         });
-        ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) ->
-            carpetf.bot.NormalWorld.afterRespawn(newPlayer));
+        ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) -> {
+            carpetf.bot.NormalWorld.afterRespawn(newPlayer);
+            carpetf.bot.PlayerRecovery.check(newPlayer);
+        });
+        ServerPlayerEvents.JOIN.register(carpetf.bot.PlayerRecovery::check);
         ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, damage) ->
             !(entity instanceof ServerPlayer p) || (!carpetf.spectate.Ghosts.is(p) && BotManager.allowDamage(p, source)));
         // This fires before vanilla checks for a totem: a player holding one isn't out, the totem pops as normal.

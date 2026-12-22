@@ -14,16 +14,18 @@ import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.io.Reader;
-import java.io.Writer;
 import java.lang.reflect.Type;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.Set;
@@ -101,11 +103,16 @@ public final class Leaderboard {
     public static final int PAGE = 10;
     private static final int KD_MIN_KILLS = 10;
     private static final int SAVE_INTERVAL = 100;
+    /** Bots per board, and how many of the best in each stat always stay. */
+    static final int MAX_BOTS = 1000;
+    static final int KEEP_TOP = 100;
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Type FILE_TYPE = new TypeToken<TreeMap<String, LinkedHashMap<String, Entry>>>() { }.getType();
     /** kit name, then "p:uuid" for players or "b:name" (lower case) for bots. */
     private static Map<String, Map<String, Entry>> boards = new TreeMap<>();
     private static boolean dirty;
+    /** False if the file is damaged and couldn't be set aside: saving would wipe the records in it. */
+    private static boolean writable = true;
     private static int ticksSinceSave;
 
     private Leaderboard() {
@@ -261,6 +268,7 @@ public final class Leaderboard {
     static void load() {
         boards = new TreeMap<>();
         dirty = false;
+        writable = true;
         Path file = file();
         if (!Files.exists(file)) {
             migrate();
@@ -269,26 +277,37 @@ public final class Leaderboard {
         try (Reader in = Files.newBufferedReader(file)) {
             Map<String, Map<String, Entry>> read = GSON.fromJson(in, FILE_TYPE);
             if (read != null) boards = read;
+            boards.values().removeIf(Objects::isNull);
+            boards.values().forEach(board -> board.values().removeIf(e -> e == null || e.name == null));
+            return;
         } catch (IOException | JsonParseException e) {
             CarpetF.LOGGER.warn("Could not read {}, starting empty leaderboards", file, e);
         }
+        writable = SafeFiles.setAside(file) != null;
+    }
+
+    /** Every bot with a made-up name gets an entry, so without a limit the file (saved every few seconds) only grows. */
+    static void trim(Map<String, Entry> board) {
+        long extra = board.values().stream().filter(Entry::bot).count() - MAX_BOTS;
+        if (extra <= 0) return;
+        Set<Entry> best = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Stat stat : Stat.values()) {
+            board.values().stream().filter(e -> stat.score(e) > 0)
+                .sorted(Comparator.comparingDouble(stat::score).reversed()).limit(KEEP_TOP).forEach(best::add);
+        }
+        // Oldest first, and a tenth more than needed so this doesn't run on every save.
+        long[] left = {extra + MAX_BOTS / 10};
+        board.values().removeIf(e -> e.bot && !best.contains(e) && left[0]-- > 0);
     }
 
     static void save() {
         ticksSinceSave = 0;
-        if (!dirty) return;
+        if (!dirty || !writable) return;
         dirty = false;
         Path file = file();
         try {
-            Files.createDirectories(file.getParent());
-            Path tmp = Files.createTempFile(file.getParent(), "leaderboard.", ".tmp");
-            try {
-                try (Writer out = Files.newBufferedWriter(tmp)) {
-                    GSON.toJson(boards, FILE_TYPE, out);
-                }
-                try { Files.move(tmp, file, java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING); }
-                catch (java.nio.file.AtomicMoveNotSupportedException e) { Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING); }
-            } finally { Files.deleteIfExists(tmp); }
+            boards.values().forEach(Leaderboard::trim);
+            SafeFiles.write(file, GSON.toJson(boards, FILE_TYPE), false);
         } catch (IOException e) {
             CarpetF.LOGGER.warn("Could not save {}", file, e);
         }

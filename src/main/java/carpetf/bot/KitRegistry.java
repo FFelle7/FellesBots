@@ -9,6 +9,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -50,27 +51,28 @@ public final class KitRegistry {
             - slot:10 firework_rocket 32 flight:2
         """;
     private static final String MACE_SUFFIX = " + mace";
-    private static final Map<String, Kit> KITS = new LinkedHashMap<>();
-    private static final Map<String, Kit> MACE_KITS = new LinkedHashMap<>();
+    /** Replaced as a whole on every server start, never changed: the client's screens read them from another thread. */
+    private static volatile Map<String, Kit> kits = Map.of();
+    private static volatile Map<String, Kit> maceKits = Map.of();
 
     private KitRegistry() {
     }
 
     /** Loads the kits. Items are built against the server's registries, so this runs on server start. */
     public static void load(MinecraftServer server) {
-        KITS.clear();
+        Map<String, Kit> loaded = new LinkedHashMap<>();
         KitParser parser = new KitParser(server.registryAccess());
         try (InputStream in = KitRegistry.class.getResourceAsStream(FILE)) {
             if (in == null) {
                 throw new IOException("missing " + FILE);
             }
-            KITS.putAll(parser.parse(new String(in.readAllBytes(), StandardCharsets.UTF_8), "kits.yml"));
+            loaded.putAll(parser.parse(new String(in.readAllBytes(), StandardCharsets.UTF_8), "kits.yml"));
         } catch (IOException e) {
             CarpetF.LOGGER.error("Could not load the kits", e);
         }
-        MACE_KITS.clear();
+        Map<String, Kit> maces = new LinkedHashMap<>();
         parser.parse(MACE_LOADOUT, "mace loadout").forEach((name, loadout) -> {
-            Kit base = KITS.get(name);
+            Kit base = loaded.get(name);
             if (base == null) {
                 return;
             }
@@ -80,30 +82,32 @@ public final class KitRegistry {
                     slots.set(i, loadout.slots().get(i));
                 }
             }
-            MACE_KITS.put(name, new Kit(name + MACE_SUFFIX, slots));
+            maces.put(name, new Kit(name + MACE_SUFFIX, slots));
         });
+        maceKits = Collections.unmodifiableMap(maces);
+        kits = Collections.unmodifiableMap(loaded);
         parser.warnings().forEach(w -> CarpetF.LOGGER.warn("Kits: {}", w));
     }
 
     public static Optional<Kit> find(String name) {
-        return Optional.ofNullable(KITS.get(name.toLowerCase(Locale.ROOT)));
+        return Optional.ofNullable(kits.get(name.toLowerCase(Locale.ROOT)));
     }
 
     public static Collection<Kit> all() {
-        return KITS.values();
+        return kits.values();
     }
 
     public static List<String> names() {
-        return List.copyOf(KITS.keySet());
+        return List.copyOf(kits.keySet());
     }
 
     /** The kit's mace version (the kit itself if it already is one, or has none). */
     public static Kit withMace(Kit kit) {
-        return MACE_KITS.getOrDefault(kit.name(), kit);
+        return maceKits.getOrDefault(kit.name(), kit);
     }
 
     public static boolean hasMaceVersion(Kit kit) {
-        return MACE_KITS.containsKey(kit.name());
+        return maceKits.containsKey(kit.name());
     }
 
     public static boolean hasMace(Kit kit) {
@@ -111,16 +115,16 @@ public final class KitRegistry {
     }
 
     public static Kit defaultKit() {
-        return find(DEFAULT).orElseGet(() -> KITS.values().stream().findFirst().orElse(new Kit(DEFAULT, List.of())));
+        return find(DEFAULT).orElseGet(() -> kits.values().stream().findFirst().orElse(new Kit(DEFAULT, List.of())));
     }
 
     /** The next kit after (or before) this one, for cycling through them in menus. */
     public static Kit cycle(Kit kit, int step) {
-        List<Kit> kits = List.copyOf(KITS.values());
-        if (kits.isEmpty()) {
+        List<Kit> all = List.copyOf(kits.values());
+        if (all.isEmpty()) {
             return kit;
         }
-        int index = Math.max(0, names().indexOf(kit.name()));
-        return kits.get(Math.floorMod(index + step, kits.size()));
+        int index = Math.max(0, all.stream().map(Kit::name).toList().indexOf(kit.name()));
+        return all.get(Math.floorMod(index + step, all.size()));
     }
 }

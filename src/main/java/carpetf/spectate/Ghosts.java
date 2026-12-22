@@ -69,9 +69,22 @@ public final class Ghosts {
     private Ghosts() {
     }
 
+    /** The hook stays for the whole session; in singleplayer every world opened starts another server. */
+    private static boolean hooked;
+
     public static void init(MinecraftServer s) {
         server = s;
-        ItemHooks.register(Ghosts::use);
+        if (!hooked) {
+            hooked = true;
+            ItemHooks.register(Ghosts::use);
+        }
+    }
+
+    /** The server stopped: nothing of it may be kept (or show up in the next world). */
+    public static void clear() {
+        GHOSTS.clear();
+        RECENT_KILLS.clear();
+        server = null;
     }
 
     public static boolean is(@Nullable Entity e) {

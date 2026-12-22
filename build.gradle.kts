@@ -42,6 +42,21 @@ java {
 }
 
 tasks {
+    // The checks are a plain main class: no test framework to download, and `build` works offline.
+    test {
+        enabled = false
+    }
+    val unitTest = register<JavaExec>("unitTest") {
+        description = "Runs the checks that need no server."
+        group = "verification"
+        classpath = sourceSets.test.get().runtimeClasspath
+        mainClass = "carpetf.bot.UnitTests"
+        workingDir = temporaryDir
+    }
+    check {
+        dependsOn(unitTest)
+    }
+
     processResources {
         exclude("**/*.bak-*")
         val propertyMap = mapOf(

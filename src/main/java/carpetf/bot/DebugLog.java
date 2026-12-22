@@ -34,6 +34,10 @@ public final class DebugLog {
         return true;
     }
 
+    static void clear() {
+        WATCHERS.clear();
+    }
+
     /** TEST ONLY: bots whose every tick goes to the log (CARPETF_TRACE_FIGHTS = how many fights to trace). */
     public static final java.util.Set<String> TRACED = java.util.concurrent.ConcurrentHashMap.newKeySet();
 

@@ -63,6 +63,10 @@ public abstract class Menu {
         if (LIVE.isEmpty()) return;
         if (LIVE.get(0).player.level().getServer().getTickCount() % 10 != 0) return;
         for (Menu menu : LIVE) {
+            if (!menu.allowed()) {
+                menu.close();
+                continue;
+            }
             menu.render();
             menu.view.sendAllDataToRemote();
         }
@@ -109,6 +113,17 @@ public abstract class Menu {
         now.forEach(Runnable::run);
     }
 
+    /** The server stopped: open menus hold on to their player and through them the whole world. */
+    public static void clear() {
+        LIVE.clear();
+        PENDING.clear();
+    }
+
+    /** Asked again on every click and redraw: someone who loses operator can't keep using an open admin menu. */
+    protected boolean allowed() {
+        return true;
+    }
+
     /** Server operators get the admin buttons. */
     public static boolean isAdmin(ServerPlayer player) {
         return Commands.<CommandSourceStack>hasPermission(Commands.LEVEL_GAMEMASTERS).test(player.createCommandSourceStack());
@@ -142,7 +157,9 @@ public abstract class Menu {
 
         @Override
         public void clicked(int slot, int button, ContainerInput input, Player who) {
-            if (slot >= 0 && slot < size() && (input == ContainerInput.PICKUP || input == ContainerInput.QUICK_MOVE)) {
+            if (!allowed()) {
+                close();
+            } else if (slot >= 0 && slot < size() && (input == ContainerInput.PICKUP || input == ContainerInput.QUICK_MOVE)) {
                 Consumer<Click> action = actions.get(slot);
                 if (action != null) {
                     Icons.clickSound(player);

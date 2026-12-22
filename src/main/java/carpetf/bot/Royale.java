@@ -180,6 +180,8 @@ public final class Royale {
     private final Set<UUID> eliminated = new HashSet<>();
     /** Each fighter's team, by name (players and bots). */
     private final Map<String, Integer> teamOf = new LinkedHashMap<>();
+    /** The names in each team, in {@link #teamOf}'s order; built when asked for after a change (null). */
+    private @Nullable Map<Integer, List<String>> members;
     private final Set<String> bots = new HashSet<>();
     private final Deque<Pending> toSpawn = new ArrayDeque<>();
     private final Map<Integer, PlayerTeam> scoreTeams = new HashMap<>();
@@ -352,7 +354,7 @@ public final class Royale {
             current = new Royale(mapLevel, arena, fixed);
             current.pregenerate = ready == null;
             current.prepare(level(host).getServer().getPlayerList().getPlayers().stream()
-                .filter(p -> !(p instanceof FakePlayer) && !p.isSpectator() && !manager.inMatch(p) && eligible.test(p)).toList());
+                .filter(p -> !(p instanceof FakePlayer) && p.isAlive() && !p.isSpectator() && !manager.inMatch(p) && eligible.test(p)).toList());
             return Optional.empty();
         }
         SpawnPoint where = venue.apply(host);
@@ -361,8 +363,14 @@ public final class Royale {
         BlockPos site = RoyaleArena.findFlatSite(level, where != null ? BlockPos.containing(where.pos()) : host.blockPosition());
         RoyaleArena arena = new RoyaleArena(level, site);
         current = new Royale(level, arena, fixed);
-        current.setUp(level.getServer().getPlayerList().getPlayers().stream()
-            .filter(p -> !(p instanceof FakePlayer) && !p.isSpectator() && !manager.inMatch(p) && eligible.test(p)).toList());
+        try {
+            current.setUp(level.getServer().getPlayerList().getPlayers().stream()
+                .filter(p -> !(p instanceof FakePlayer) && p.isAlive() && !p.isSpectator() && !manager.inMatch(p) && eligible.test(p)).toList());
+        } catch (RuntimeException e) {
+            CarpetF.LOGGER.error("Rift Royale failed to start", e);
+            end();
+            return Optional.of("Rift Royale could not start (see the server log).");
+        }
         return Optional.empty();
     }
 
@@ -385,20 +393,48 @@ public final class Royale {
             if (current.phase == Phase.FIGHTING) {
                 current.fightTicks = current.ticks;
                 current.broadcast(Component.literal("The Rift Royale was stopped.").withStyle(ChatFormatting.GOLD));
-                current.results();
+                attempt("results", current::results);
             }
-            current.cleanup();
+            end();
+        }
+    }
+
+    /** Whatever happens while it cleans up, the match is over and the next one can start. */
+    private static void end() {
+        Royale match = current;
+        if (match == null) return;
+        try {
+            match.cleanup();
+        } finally {
             current = null;
+        }
+    }
+
+    /** One step of the clean-up: if it fails, the others still have to happen (everyone's own items above all). */
+    private static void attempt(String what, Runnable step) {
+        try {
+            step.run();
+        } catch (RuntimeException e) {
+            CarpetF.LOGGER.error("Rift Royale clean-up: {} failed", what, e);
         }
     }
 
     // --- the hooks the rest of the mod calls ---
 
     public static void tickIfRunning() {
-        if (current != null && !current.tick()) {
-            current.cleanup();
-            current = null;
+        Royale match = current;
+        if (match == null) return;
+        boolean running;
+        try {
+            running = match.tick();
+        } catch (RuntimeException e) {
+            // Without this the server would go down with everyone still carrying the match's kit.
+            CarpetF.LOGGER.error("Rift Royale failed; ending it", e);
+            attempt("message", () -> match.broadcast(Component.literal("The Rift Royale hit an error and was stopped.")
+                .withStyle(ChatFormatting.RED)));
+            running = false;
         }
+        if (!running) end();
     }
 
     /** A player in the match took a lethal hit: they're out, spectating, and nothing drops. @return false to cancel */
@@ -406,6 +442,13 @@ public final class Royale {
         if (current != null && player instanceof FakePlayer bot && current.isGuardian(bot)) {
             // Guardians can't be killed.
             bot.setHealth(bot.getMaxHealth());
+            return false;
+        }
+        if (current != null && current.phase != Phase.FIGHTING && !(player instanceof FakePlayer)
+            && current.joined.contains(player.getUUID())) {
+            // In a box before the start, or after the win: a death here would only cost them their own things.
+            player.setHealth(player.getMaxHealth());
+            player.clearFire();
             return false;
         }
         if (current != null && current.phase == Phase.FIGHTING && current.inMatch(player)) {
@@ -491,11 +534,10 @@ public final class Royale {
         if (current == null || !current.hasMates(Duel.name(bot))) return threats;
         Integer team = current.teamOf.get(Duel.name(bot));
         if (team == null) return threats;
-        for (Map.Entry<String, Integer> entry : current.teamOf.entrySet()) {
-            if (!team.equals(entry.getValue()) || entry.getKey().equals(Duel.name(bot))
-                || !current.alive(entry.getKey())) continue;
-            ServerPlayer mate = current.bots.contains(entry.getKey()) ? BotManager.get().player(entry.getKey())
-                : current.server.getPlayerList().getPlayerByName(entry.getKey());
+        for (String name : current.members(team)) {
+            if (name.equals(Duel.name(bot)) || !current.alive(name)) continue;
+            ServerPlayer mate = current.bots.contains(name) ? BotManager.get().player(name)
+                : current.server.getPlayerList().getPlayerByName(name);
             if (mate != null) {
                 ServerPlayer enemy = enemyOf(mate);
                 if (enemy != null) threats.add(enemy);
@@ -754,7 +796,8 @@ public final class Royale {
             CarpetF.LOGGER.info("Rift Royale map: {} chests planned, {} points of interest", map.chestsPlanned(), map.pois.size());
         }
 
-        List<ServerPlayer> players = online.stream().limit((long) teams * size).toList();
+        // Nobody goes in whose own things can't be kept safe first (see PlayerRecovery).
+        List<ServerPlayer> players = online.stream().filter(Royale::keepThings).limit((long) teams * size).toList();
         List<BotRoster.@Nullable Legend> lineup = legendSlots(teams * size - players.size());
         // Legends keep their names: no fresh "BotN" may take one before its legend's slot comes up (1.1.8 fix).
         lineup.forEach(l -> {
@@ -781,6 +824,7 @@ public final class Royale {
                     String name = legend != null ? legend.name() : freshName(BotManager.get());
                     // Reserve the name now so later bots don't pick it too.
                     teamOf.put(name, team);
+                    members = null;
                     toSpawn.add(new Pending(name, team, at, legend));
                 }
             }
@@ -798,6 +842,13 @@ public final class Royale {
             journal = BlockJournal.start(level, Vec3.atBottomCenterOf(middle),
                 settings.spread() > 0 ? width / 2 + 16 : (int) Math.ceil(arena.outerRadius() + 64), true);
         }
+    }
+
+    private static boolean keepThings(ServerPlayer player) {
+        if (PlayerRecovery.store(player)) return true;
+        player.sendSystemMessage(Component.literal("Your items could not be saved first, so you sit this Rift Royale out.")
+            .withStyle(ChatFormatting.RED));
+        return false;
     }
 
     private final Set<String> reservedNames = new HashSet<>();
@@ -911,11 +962,13 @@ public final class Royale {
         }
         if (manager.spawn(pending.name(), bot, pending.at()).isPresent()) {
             teamOf.remove(pending.name());
+            members = null;
             return;
         }
         bots.add(pending.name());
         botSettings.put(pending.name(), bot);
         teamOf.remove(pending.name());
+        members = null;
         addToTeam(pending.name(), pending.team());
         FakePlayer spawned = manager.player(pending.name());
         if (spawned != null && zone != null) carpetf.zone.Zones.assign(spawned, zone);
@@ -946,6 +999,7 @@ public final class Royale {
 
     private void addToTeam(String name, int team) {
         Integer before = teamOf.put(name, team);
+        members = null;
         if (before == null || !before.equals(team)) {
             if (before != null) teamSizes.merge(before, -1, Integer::sum);
             teamSizes.merge(team, 1, Integer::sum);
@@ -1245,12 +1299,12 @@ public final class Royale {
         }
         ServerPlayer nearest = null;
         double nearestDist = Double.MAX_VALUE;
-        for (Map.Entry<String, Integer> entry : teamOf.entrySet()) {
-            if (!entry.getValue().equals(team) || entry.getKey().equals(Duel.name(bot)) || !alive(entry.getKey())) {
+        for (String name : members(team)) {
+            if (name.equals(Duel.name(bot)) || !alive(name)) {
                 continue;
             }
-            ServerPlayer mate = bots.contains(entry.getKey()) ? BotManager.get().player(entry.getKey())
-                : server.getPlayerList().getPlayerByName(entry.getKey());
+            ServerPlayer mate = bots.contains(name) ? BotManager.get().player(name)
+                : server.getPlayerList().getPlayerByName(name);
             if (mate == null) {
                 continue;
             }
@@ -1287,29 +1341,35 @@ public final class Royale {
         for (UUID id : new ArrayList<>(joined)) {
             ServerPlayer player = server.getPlayerList().getPlayer(id);
             if (player != null) {
-                restorePlayer(player);
+                attempt("giving " + Duel.name(player) + " their things back", () -> restorePlayer(player));
             }
         }
         BotManager manager = BotManager.get();
-        bots.forEach(manager::remove);
-        if (map != null) map.removeGuardians();
-        releaseTickets();
-        if (worlds != null && arena.isDisposable()) worlds.finished(level, arena.centre, settings.spread());
+        attempt("removing the bots", () -> bots.forEach(manager::remove));
+        attempt("removing the guardians", () -> {
+            if (map != null) map.removeGuardians();
+        });
+        attempt("releasing chunks", this::releaseTickets);
+        attempt("handing the map back", () -> {
+            if (worlds != null && arena.isDisposable()) worlds.finished(level, arena.centre, settings.spread());
+        });
         huntTarget.clear();
         nextHunt.clear();
-        Scoreboard scoreboard = server.getScoreboard();
-        scoreTeams.values().forEach(team -> {
-            if (scoreboard.getPlayerTeam(team.getName()) != null) {
-                scoreboard.removePlayerTeam(team);
-            }
+        attempt("removing the teams", () -> {
+            Scoreboard scoreboard = server.getScoreboard();
+            scoreTeams.values().forEach(team -> {
+                if (scoreboard.getPlayerTeam(team.getName()) != null) {
+                    scoreboard.removePlayerTeam(team);
+                }
+            });
         });
-        if (zone != null) {
-            carpetf.zone.Zones.unregister(zone);
-        }
-        if (journal != null) {
-            journal.restore();
-        }
-        arena.restore();
+        attempt("removing the border", () -> {
+            if (zone != null) carpetf.zone.Zones.unregister(zone);
+        });
+        attempt("putting blocks back", () -> {
+            if (journal != null) journal.restore();
+        });
+        attempt("removing the arena", arena::restore);
         CarpetF.LOGGER.info("Rift Royale cleaned up");
     }
 
@@ -1329,6 +1389,13 @@ public final class Royale {
         UUID id = player.getUUID();
         Kit own = ownItems.remove(id);
         if (own == null) {
+            PlayerRecovery.discard(id);
+            return;
+        }
+        if (!player.isAlive()) {
+            // On the death screen: whatever they got now would be gone after it. PlayerRecovery gives it back then.
+            homes.remove(id);
+            eliminated.remove(id);
             return;
         }
         player.stopUsingItem();
@@ -1343,6 +1410,7 @@ public final class Royale {
         player.clearFire();
         player.setHealth(player.getMaxHealth());
         eliminated.remove(id);
+        PlayerRecovery.finish(player);
     }
 
     /** A bot opening a chest takes what's in it, and puts on any better armor or sword. */
@@ -1800,6 +1868,16 @@ public final class Royale {
             if (e.getValue() == team && !bots.contains(e.getKey())) return true;
         }
         return false;
+    }
+
+    /** Everyone in this team, dead or alive. Every bot asks every tick, so it doesn't go through all fighters. */
+    private List<String> members(int team) {
+        if (members == null) {
+            Map<Integer, List<String>> built = new HashMap<>();
+            teamOf.forEach((name, t) -> built.computeIfAbsent(t, k -> new ArrayList<>()).add(name));
+            members = built;
+        }
+        return members.getOrDefault(team, List.of());
     }
 
     private boolean hasMates(String name) {

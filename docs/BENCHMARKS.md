@@ -35,7 +35,7 @@ The jump from T3 to T2 lines up with the `HEAL_TIMING` threshold in [Technique.j
 
 ## Can players escape a zone?
 
-[ZoneTests](../src/main/java/carpetf/ZoneTests.java) passed 10 of 10 checks. The [server output](data/zones.txt) includes both directions of the block checks. An outside block stayed intact while an inside block broke. The release test then moved the player beyond the former boundary.
+[ZoneTests](../src/main/java/carpetf/ZoneTests.java) passed 11 of 11 checks. The [server output](data/zones.txt) includes both directions of the block checks. An outside block stayed intact while an inside block broke. A blast from outside the zone can’t break the base either. The release test then moved the player beyond the former boundary.
 
 ## Historical server performance · 1.1.6
 
@@ -43,7 +43,44 @@ The jump from T3 to T2 lines up with the `HEAL_TIMING` threshold in [Technique.j
 
 The [profiling notes](COMBAT-AI.md) record two 150-bot runs at a target of 20 ticks per second. With just the membership cache change, the average was **14.3 ms**. With the other changes in the release candidate, it was **18.0 ms**. The latter run recorded 1,225 ticks. Its p99 was 42.3 ms and its worst tick took 71.8 ms, above the 50 ms budget.
 
-The configurations differ in several ways. These older notes don’t include a hardware profile or a complete time series. They’re useful for understanding [why the cache exists](DEVELOPMENT.md). Current server capacity would need a new load test.
+The configurations differ in several ways. These older notes don’t include a hardware profile or a complete time series. They’re useful for understanding [why the cache exists](DEVELOPMENT.md). The next section has current numbers.
+
+## How many bots a server can hold
+
+Measured on December 22, 2026 with [LoadTests](../src/main/java/carpetf/bot/LoadTests.java) on a Ryzen 5 5600X: a flat world, 4 GB of memory for the server, nobody connected. Every bot fights. A tick may take 50 ms. Old is version 1.1.14 before the faster search for nearby players. Each run lasted 20 seconds, old and new in turn.
+
+| Bots | Where | Average tick, old → new | Ticks per second, old → new | New: half under | 95% under | 99% under |
+|---|---|---|---|---:|---:|---:|
+| 100 | Arena | 9.2 → 9.0 ms | 20 → 20 | 8.8 ms | 11.7 ms | 13.2 ms |
+| 100 | Arena, again | 9.7 → 9.0 ms | 20 → 20 | 8.4 ms | 13.4 ms | 15.8 ms |
+| 200 | Arena | 16.9 → 15.5 ms | 20 → 20 | 15.3 ms | 19.4 ms | 21.4 ms |
+| 200 | Arena, again | 15.5 → 15.7 ms | 20 → 20 | 14.7 ms | 22.1 ms | 27.4 ms |
+| 500 | Arena | 45.3 → 43.8 ms | 20.0 → 19.8 | 42.1 ms | 60.9 ms | 68.0 ms |
+| 500 | Arena, again | 36.2 → 33.0 ms | 20 → 20 | 32.4 ms | 40.0 ms | 49.0 ms |
+| 100 | Loose in the world | 26.4 → 21.5 ms | 20 → 20 | 19.9 ms | 30.4 ms | 40.5 ms |
+| 200 | Loose in the world | 51.5 → 32.6 ms | 19.1 → 20.0 | | | |
+| 500 | Loose in the world | 86.2 → 46.0 ms | 11.5 → 20.1 | 44.2 ms | 58.2 ms | 66.3 ms |
+| 500 | Loose in the world, again | 92.5 → 51.0 ms | 10.7 → 19.2 | 50.4 ms | 62.2 ms | 68.6 ms |
+
+- **Loose bots:** about 1.8 times as fast with 500. Every mob used to ask every bot how far away it was; now it asks only the ones nearby and finds the same bot.
+- **Arena:** the difference is within what two runs differ by anyway. Mobs don't take part there.
+- **Memory:** the server creates 26 to 40% less garbage per tick at 100 and 500 bots, in both cases.
+- **500 loose bots are at the edge.** Two earlier pairs also gave 46 ms and 20 ticks, but in a slower one the new code took 67.9 ms and held 14.4 ticks (old: 126.4 ms and 7.8). Give 500 bots an arena, and see below for what players add.
+
+Some runs overlapped with light work on the same computer.
+
+### With players connected
+
+Ten players join over the network, read everything the server sends and walk around ([RealPlayer](../src/test/java/carpetf/vanilla/RealPlayer.java)). One run of 20 seconds each.
+
+| Bots, with 10 players connected | Average tick, old → new | 95% under | 99% under | Ticks a second |
+|---|---|---|---|---|
+| 100 in an arena | 28.4 → 28.6 ms | 38.6 → 40.9 | 44.4 → 46.0 | 20 → 20 |
+| 100 loose in the world | 51.3 → **40.7 ms** | 63.9 → 50.8 | 80.5 → 56.4 | 18.2 → **20.1** |
+| 500 in an arena | 91.0 → 77.4 ms | 120.0 → 106.0 | 143.5 → 121.7 | 10.2 → 11.9 |
+| 500 loose in the world | 171.9 → **106.7 ms** | 223.9 → 132.4 | 255.6 → 147.1 | 5.5 → **8.7** |
+
+**Plan for about 100 bots with players online.** 500 are too many, even in an arena. The ten players ran on the same computer and took part of its time, so a server with players elsewhere should do better.
 
 ## Reproduce the runs
 
@@ -56,6 +93,8 @@ Use a fresh checkout for testing. The harness changes terrain, removes entities 
 ```sh
 CARPETF_ZONES=1 ./gradlew runServer
 CARPETF_SKILLS=1 ./gradlew runServer
+CARPETF_SAFETY=1 ./gradlew runServer
+CARPETF_LOAD=500,40,120,arena ./gradlew runServer
 CARPETF_TEST='dia-v2:t1-t2,t3-t4,t4-t5|sword:t1-t2,t3-t4,t4-t5' \
 CARPETF_ROUNDS=40 CARPETF_ARENAS=8 CARPETF_SEED=20261204 CARPETF_TIMEOUT=300 \
 ./gradlew runServer

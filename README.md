@@ -22,7 +22,7 @@ The [technique matrix](docs/technique-matrix.md) shows what each tier knows. [Ti
 
 - **Combat** · The [headless tournament](src/main/java/carpetf/TestHarness.java) ran 240 duels. With the `dia-v2` kit, 31 of 40 T1 vs T2 fights hit the five-minute limit. [See how the sword kit compares](docs/BENCHMARKS.md).
 - **Healing** · In [144 scripted trials](docs/BENCHMARKS.md#when-does-a-bot-start-eating), T3 ignored all 12 chances to eat after an opponent swung at air. T2 took all 12. That’s the tier where `HEAL_TIMING` unlocks.
-- **Arena boundaries** · All [10 server checks](docs/data/zones.txt) passed. One test tries 200 chorus fruit teleports inside a 16-block zone. Another checks that a player can leave after the zone releases them.
+- **Arena boundaries** · All [11 server checks](docs/data/zones.txt) passed. One test tries 200 chorus fruit teleports inside a 16-block zone. Another checks that a player can leave after the zone releases them.
 - **World generation** · The [offline verifier](tools/cornucopia/verify.py) rebuilt all nine shipped structures, checked chest access and compared their decompressed contents with the game files.
 
 ![Watchtower, shrine and camp rendered by the arena tools](docs/media/poi_contact.png)

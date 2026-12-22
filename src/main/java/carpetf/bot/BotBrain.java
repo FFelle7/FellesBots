@@ -243,6 +243,7 @@ final class BotBrain {
 
     void tick() {
         lastDecision = "";
+        traced = TRACE || !DebugLog.TRACED.isEmpty() || DebugLog.watching(bot);
         BotSettings settings = bot.settings();
         Skill skill = bot.skill();
         releaseKeys();
@@ -302,7 +303,7 @@ final class BotBrain {
             trace("mace.defend");
             return;
         }
-        if (action != null) trace("action " + action.getClass().getSimpleName());
+        if (traced && action != null) trace("action " + action.getClass().getSimpleName());
         if (runAction()) {
             return;
         }
@@ -414,6 +415,9 @@ final class BotBrain {
     private boolean comboBreaker(Skill skill) {
         return Experiments.on(bot, "breakcombo") || (skill.knows(Technique.COMBO_BREAK) && !Experiments.on(bot, "nobreak"));
     }
+
+    /** Someone reads {@link #trace} this tick; the texts for it aren't put together for nobody. */
+    private boolean traced;
 
     /** What it decided this tick, for /bot debug. */
     String lastDecision = "";
@@ -1450,8 +1454,8 @@ final class BotBrain {
         // The tactical objective shapes movement (1.1.5); scripted test styles below still override it.
         if (TacticalLayer.enabled(bot) && !lapsing() && !Experiments.on(bot, "notacticmove")) {
             tactical.move(target, skill, dist);
-            trace("tactic " + tactical.describe());
-            mark("tactic:" + tactical.objective().name().toLowerCase(java.util.Locale.ROOT));
+            if (traced) trace("tactic " + tactical.describe());
+            if (Telemetry.on()) mark("tactic:" + tactical.objective().name().toLowerCase(java.util.Locale.ROOT));
         }
         // TEST ONLY scripted styles: a rusher always presses in; a jitter strafer flips direction every few ticks.
         if (Experiments.on(bot, "rusher")) {

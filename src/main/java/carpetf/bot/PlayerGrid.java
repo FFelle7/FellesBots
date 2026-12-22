@@ -1,41 +1,52 @@
 package carpetf.bot;
 
-import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.util.Mth;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.targeting.TargetingConditions;
+import net.minecraft.core.component.DataComponents;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Predicate;
 
 /**
  * Per-tick 16x16-block spatial grid of players in a {@link ServerLevel} for exact, lossless neighborhood
- * and nearest-enemy queries in {@link BotBrain} when 32+ players are active in the same level.
+ * and nearest-enemy queries in {@link BotBrain} when 32+ players are active in the same level. The game's own searches
+ * for the nearest player go through it too (see NearestPlayerMixin): mobs despawning, picking a target or
+ * spawning each asked every bot in the world.
  *
  * <p>Real (non-bot) players are kept in a tiny {@link #humans} list scanned unconditionally on every query;
- * {@link FakePlayer} positions are synchronized immediately after movement/teleport via
- * {@link #syncBotPosition(FakePlayer)}. Rebuilt lazily at most once per tick (and on player count change),
- * and cleared on {@link BotManager#stop()} so no {@link ServerLevel} reference is ever retained.
+ * {@link FakePlayer} positions are synchronized the moment they change (see BotMoveMixin). Rebuilt lazily at most once
+ * per tick (and when players come or go), and cleared on {@link BotManager#stop()} so no {@link ServerLevel} reference
+ * is ever retained.
  */
-final class PlayerGrid {
+public final class PlayerGrid extends CellGrid<ServerPlayer> {
     static final int MIN_PLAYERS = 32;
-    static final int CELL_SHIFT = 4;
 
     private static final PlayerGrid INSTANCE = new PlayerGrid();
 
     private @Nullable ServerLevel level;
     private long gameTime = Long.MIN_VALUE;
     private int playerCount = -1;
+    private @Nullable ServerPlayer lastPlayer;
     private int generation;
-    private int minCx, maxCx, minCz, maxCz;
-
-    private final Long2ObjectOpenHashMap<ArrayList<ServerPlayer>> cells = new Long2ObjectOpenHashMap<>(64);
-    private final ArrayList<ArrayList<ServerPlayer>> activeBuckets = new ArrayList<>(64);
-    private final ArrayList<ArrayList<ServerPlayer>> bucketPool = new ArrayList<>(64);
+    /** Someone wears something that makes mobs see them from further away than the mob's range (no vanilla item does). */
+    private boolean conspicuous;
     private final ArrayList<ServerPlayer> humans = new ArrayList<>(8);
 
     private PlayerGrid() {}
+
+    @Override protected double x(ServerPlayer p) { return p.getX(); }
+    @Override protected double y(ServerPlayer p) { return p.getY(); }
+    @Override protected double z(ServerPlayer p) { return p.getZ(); }
+
+    @Override
+    protected int order(ServerPlayer p) {
+        return orderOf(p, level.players());
+    }
 
     static @Nullable PlayerGrid forLevel(ServerLevel level) {
         List<ServerPlayer> players = level.players();
@@ -43,124 +54,72 @@ final class PlayerGrid {
         if (count < MIN_PLAYERS) {
             return null;
         }
-        if (INSTANCE.level != level || INSTANCE.gameTime != level.getGameTime() || INSTANCE.playerCount != count) {
+        // Players join at the end of the list: one leaving and another joining within a tick shows in the last one.
+        if (INSTANCE.level != level || INSTANCE.gameTime != level.getGameTime() || INSTANCE.playerCount != count
+            || INSTANCE.lastPlayer != players.get(count - 1)) {
             INSTANCE.rebuild(level, players);
         }
         return INSTANCE;
     }
 
-    static void syncBotPosition(FakePlayer bot) {
-        if (INSTANCE.level != bot.level() || bot.gridGen != INSTANCE.generation) {
+    /** A bot's position changed. */
+    public static void syncBotPosition(FakePlayer bot) {
+        if (bot.gridGen != INSTANCE.generation || INSTANCE.level != bot.level()) {
             return;
         }
-        int newCx = Mth.floor(bot.getX()) >> CELL_SHIFT;
-        int newCz = Mth.floor(bot.getZ()) >> CELL_SHIFT;
-        if (newCx == bot.gridCx && newCz == bot.gridCz) {
+        int cx = cellOf(bot.getX()), cz = cellOf(bot.getZ());
+        if (cx == bot.gridCx && cz == bot.gridCz) {
             return;
         }
-        long oldKey = pack(bot.gridCx, bot.gridCz);
-        ArrayList<ServerPlayer> oldBucket = INSTANCE.cells.get(oldKey);
-        if (oldBucket != null) {
-            for (int i = 0, n = oldBucket.size(); i < n; i++) {
-                if (oldBucket.get(i) == bot) {
-                    int last = n - 1;
-                    if (i != last) {
-                        oldBucket.set(i, oldBucket.get(last));
-                    }
-                    oldBucket.remove(last);
-                    break;
-                }
-            }
-        }
-        INSTANCE.addToCell(newCx, newCz, bot);
-        bot.gridCx = newCx;
-        bot.gridCz = newCz;
+        INSTANCE.move(bot, bot.gridCx, bot.gridCz, cx, cz);
+        bot.gridCx = cx;
+        bot.gridCz = cz;
     }
 
     static void clear() {
-        INSTANCE.releaseBuckets();
+        INSTANCE.reset();
         INSTANCE.humans.clear();
-        INSTANCE.bucketPool.clear();
         INSTANCE.level = null;
+        INSTANCE.lastPlayer = null;
         INSTANCE.gameTime = Long.MIN_VALUE;
         INSTANCE.playerCount = -1;
         INSTANCE.generation++;
     }
 
-    private void releaseBuckets() {
-        for (int i = 0, n = activeBuckets.size(); i < n; i++) {
-            ArrayList<ServerPlayer> b = activeBuckets.get(i);
-            b.clear();
-            if (bucketPool.size() < 256) {
-                bucketPool.add(b);
-            }
-        }
-        activeBuckets.clear();
-        cells.clear();
-    }
-
     private void rebuild(ServerLevel level, List<ServerPlayer> players) {
-        releaseBuckets();
+        reset();
         humans.clear();
         this.level = level;
         this.gameTime = level.getGameTime();
         this.playerCount = players.size();
+        this.lastPlayer = players.get(playerCount - 1);
+        this.conspicuous = false;
         int gen = ++this.generation;
-        this.minCx = Integer.MAX_VALUE;
-        this.maxCx = Integer.MIN_VALUE;
-        this.minCz = Integer.MAX_VALUE;
-        this.maxCz = Integer.MIN_VALUE;
-
-        for (int i = 0, n = players.size(); i < n; i++) {
+        for (int i = 0, n = playerCount; i < n; i++) {
             ServerPlayer p = players.get(i);
+            conspicuous = conspicuous || conspicuous(p);
             if (p instanceof FakePlayer bot) {
-                int cx = Mth.floor(bot.getX()) >> CELL_SHIFT;
-                int cz = Mth.floor(bot.getZ()) >> CELL_SHIFT;
                 bot.gridGen = gen;
                 bot.gridOrder = i;
-                bot.gridCx = cx;
-                bot.gridCz = cz;
-                addToCell(cx, cz, bot);
+                bot.gridCx = cellOf(bot.getX());
+                bot.gridCz = cellOf(bot.getZ());
+                add(bot.gridCx, bot.gridCz, bot);
             } else {
                 humans.add(p);
             }
         }
     }
 
-    private void addToCell(int cx, int cz, ServerPlayer p) {
-        if (cx < minCx) minCx = cx;
-        if (cx > maxCx) maxCx = cx;
-        if (cz < minCz) minCz = cz;
-        if (cz > maxCz) maxCz = cz;
-        long key = pack(cx, cz);
-        ArrayList<ServerPlayer> bucket = cells.get(key);
-        if (bucket == null) {
-            int poolSize = bucketPool.size();
-            bucket = poolSize > 0 ? bucketPool.remove(poolSize - 1) : new ArrayList<>(16);
-            cells.put(key, bucket);
-            activeBuckets.add(bucket);
+    private static boolean conspicuous(ServerPlayer p) {
+        for (EquipmentSlot slot : EquipmentSlot.VALUES) {
+            var visibility = p.getItemBySlot(slot).get(DataComponents.MOB_VISIBILITY);
+            if (visibility != null && visibility.visibility() > 1) return true;
         }
-        bucket.add(p);
-    }
-
-    @Nullable ArrayList<ServerPlayer> cell(int cx, int cz) {
-        return cells.get(pack(cx, cz));
+        return false;
     }
 
     ArrayList<ServerPlayer> humans() {
         return humans;
-    }
-
-    int minCx() { return minCx; }
-    int maxCx() { return maxCx; }
-    int minCz() { return minCz; }
-    int maxCz() { return maxCz; }
-
-    int maxRingFrom(int cx, int cz) {
-        if (minCx > maxCx) return -1;
-        int dx = Math.max(Math.abs(cx - minCx), Math.abs(maxCx - cx));
-        int dz = Math.max(Math.abs(cz - minCz), Math.abs(maxCz - cz));
-        return Math.max(dx, dz);
     }
 
     static int orderOf(ServerPlayer p, List<ServerPlayer> allPlayers) {
@@ -170,7 +129,78 @@ final class PlayerGrid {
         return allPlayers.indexOf(p);
     }
 
-    private static long pack(int cx, int cz) {
-        return (((long) cx) << 32) | (cz & 0xFFFF_FFFFL);
+    // --- the game's own searches ---
+
+    /** Whether the methods below can answer for this level; if not, the game's own loop does. */
+    public static boolean covers(ServerLevel level) {
+        return level.players().size() >= MIN_PLAYERS && level.getServer().isSameThread() && BotManager.running();
+    }
+
+    /** EntityGetter.getNearestPlayer: the nearest player passing {@code test}, closer than {@code range} unless negative. */
+    public static @Nullable ServerPlayer nearest(ServerLevel level, double x, double y, double z, double range,
+                                                 @Nullable Predicate<? super ServerPlayer> test) {
+        PlayerGrid grid = forLevel(level);
+        ServerPlayer human = null;
+        double best = -1.0;
+        ArrayList<ServerPlayer> humans = grid.humans;
+        for (int i = 0, n = humans.size(); i < n; i++) {
+            ServerPlayer p = humans.get(i);
+            if (test != null && !test.test(p)) continue;
+            double distance = p.distanceToSqr(x, y, z);
+            if ((range < 0.0 || distance < range * range) && (best == -1.0 || distance < best)) {
+                best = distance;
+                human = p;
+            }
+        }
+        return grid.nearest(x, y, z, range, test, human);
+    }
+
+    /**
+     * ServerEntityGetter.getNearestPlayer with conditions. Most of these come from mobs that can only see a few blocks,
+     * so this looks at the bots near the mob instead of asking each bot about its team, armour and so on.
+     *
+     * @param sight how far {@code source} can see at most (TargetingConditions' range, at least 2), or negative if
+     *              the conditions have no limit
+     */
+    public static @Nullable ServerPlayer nearest(ServerLevel level, TargetingConditions conditions, @Nullable LivingEntity source,
+                                                 double x, double y, double z, double sight) {
+        Predicate<ServerPlayer> test = p -> conditions.test(level, source, p);
+        PlayerGrid grid = forLevel(level);
+        // Sight is measured from the mob, "nearest" from (x, y, z): usually its eyes, straight above.
+        if (source == null || sight < 0 || grid.conspicuous || source.getX() != x || source.getZ() != z) {
+            return nearest(level, x, y, z, -1, test);
+        }
+        ServerPlayer best = null;
+        double bestSq = 0;
+        List<ServerPlayer> all = level.players();
+        ArrayList<ServerPlayer> humans = grid.humans;
+        for (int i = 0, n = humans.size(); i < n; i++) {
+            ServerPlayer p = humans.get(i);
+            double distance = p.distanceToSqr(x, y, z);
+            if ((best == null || distance < bestSq) && test.test(p)) {
+                best = p;
+                bestSq = distance;
+            }
+        }
+        int fromX = cellOf(x - sight), toX = cellOf(x + sight), fromZ = cellOf(z - sight), toZ = cellOf(z + sight);
+        if ((long) (toX - fromX + 1) * (toZ - fromZ + 1) > 1024) return nearest(level, x, y, z, -1, test);
+        for (int cx = Math.max(fromX, grid.minCx()), endX = Math.min(toX, grid.maxCx()); cx <= endX; cx++) {
+            for (int cz = Math.max(fromZ, grid.minCz()), endZ = Math.min(toZ, grid.maxCz()); cz <= endZ; cz++) {
+                ArrayList<ServerPlayer> cell = grid.cell(cx, cz);
+                if (cell == null) continue;
+                for (int i = 0, n = cell.size(); i < n; i++) {
+                    ServerPlayer p = cell.get(i);
+                    if (source.distanceToSqr(p.getX(), p.getY(), p.getZ()) > sight * sight) continue;
+                    double distance = p.distanceToSqr(x, y, z);
+                    boolean better = best == null || distance < bestSq
+                        || (distance == bestSq && ((FakePlayer) p).gridOrder < orderOf(best, all));
+                    if (better && test.test(p)) {
+                        best = p;
+                        bestSq = distance;
+                    }
+                }
+            }
+        }
+        return best;
     }
 }
