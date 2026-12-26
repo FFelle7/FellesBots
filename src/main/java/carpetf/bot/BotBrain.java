@@ -161,6 +161,12 @@ final class BotBrain {
         return bot.tickCount < lapseUntil;
     }
 
+    /** Form still affects execution, and the classic engine skips these reads. */
+    boolean trained(Skill skill, Technique technique) {
+        return skill.trained(technique) && TacticalLayer.enabled(bot)
+            && !lapsing() && !Experiments.on(bot, "previous");
+    }
+
     boolean sTapping() {
         return bot.tickCount < sTapUntil;
     }
@@ -262,6 +268,8 @@ final class BotBrain {
             return;
         }
         if (settings.mode() == BotMode.IDLE) {
+            Mode mode = Modes.of(bot);
+            if (mode != null) mode.idleInput(bot);
             return;
         }
         updateTarget(settings);
@@ -873,6 +881,7 @@ final class BotBrain {
     private int jrAt = -100;
 
     void onHit() {
+        if (bot.settings().mode() == BotMode.IDLE && Modes.of(bot) != null) return;
         Skill skill = bot.skill();
         if (Experiments.on(bot, "nojr") || Experiments.on(bot, "oldjr") || random.nextFloat() >= skill.jumpReset) return;
         if (smartJumpReset(skill) && ticksUntilCharged() <= FALL_TICKS + 2) return;
@@ -1488,6 +1497,9 @@ final class BotBrain {
         }
         mark("scripted");
         strafe(skill, dist);
+        if (trained(skill, Technique.INTERCEPT) && !Experiments.on(bot, "noentry")) {
+            tactical.intercept(skill, dist, inReach);
+        }
         lineUp(target, skill, dist);
         mark("lineup");
         hazardPositioning(target, skill, dist);
@@ -1531,8 +1543,20 @@ final class BotBrain {
             if (Telemetry.on()) Experiments.count(bot, "t jr done");
         }
         // Sprint-jumping is the fastest way to close a gap.
-        if (!inReach && dist > 5 && bot.isSprinting() && bot.onGround() && random.nextFloat() < 0.25f + skill.strafeSkill * 0.15f) {
-            bot.setJumping(true);
+        if (!inReach && dist > 5 && bot.isSprinting() && bot.onGround()) {
+            if (trained(skill, Technique.COUNTER_ENTRY) && !Experiments.on(bot, "noentrycrit")
+                && dist <= 8.5 && ticksUntilCharged() <= FALL_TICKS && canCrit() && !target.isBlocking()) {
+                // A closing runner covers another ~1.5 blocks while we rise. Set up a descending first hit.
+                double approach = tactical.closingSpeed(skill);
+                double contact = (dist - bot.entityInteractionRange() - target.getBbWidth() / 2) / Math.max(0.1, 0.33 + approach);
+                if (contact >= FALL_TICKS && contact <= 11) {
+                    bot.setJumping(true);
+                    critPlanned = true;
+                    Experiments.count(bot, "entry crit");
+                }
+            } else if (random.nextFloat() < 0.25f + skill.strafeSkill * 0.15f) {
+                bot.setJumping(true);
+            }
         }
         if (bot.horizontalCollision && bot.onGround()) {
             bot.setJumping(true);
@@ -1862,7 +1886,7 @@ final class BotBrain {
     private void melee(ServerPlayer target, Skill skill) {
         observe(target);
         boolean armed = hands.hold(weaponFor(target, skill));
-        boolean ready = armed && bot.getAttackStrengthScale(0.5f) >= nextCharge;
+        boolean ready = armed && bot.getAttackStrengthScale(0.5f) >= swingThreshold(skill);
         if (survival.shieldBlock(target, skill, ready && inAttackRange(target))) {
             return;
         }
@@ -1925,6 +1949,18 @@ final class BotBrain {
 
     private boolean inAttackRange(ServerPlayer target) {
         return bot.isWithinEntityInteractionRange(target, 0);
+    }
+
+    private float swingThreshold(Skill skill) {
+        if (!trained(skill, Technique.TEMPO_HIT) || Experiments.on(bot, "notempo")) return nextCharge;
+        var seen = perception.seen(skill.reactionTicks);
+        return tempoThreshold(nextCharge, seen, perception.theirChargeIn(skill.reactionTicks));
+    }
+
+    static float tempoThreshold(float normal, Perception.@Nullable Seen seen, int recovery) {
+        if (seen == null || seen.webbed() || seen.eating() || seen.blocking() || recovery > 3) return normal;
+        // 11.5 / 12.5 on a sword, one tick ahead of the usual full-charge swing.
+        return Math.min(0.91f, normal);
     }
 
     /**
@@ -2001,7 +2037,7 @@ final class BotBrain {
         }
         // Breaking a shield doesn't need a charged axe: any blocked axe hit disables it.
         boolean shieldBreak = skill.knows(Technique.SHIELD_BREAK) && target.isBlocking() && hands.holding(ItemKinds::isAxe);
-        if (charge < nextCharge && !shieldBreak) {
+        if (charge < swingThreshold(skill) && !shieldBreak) {
             readySince = -1;
             return;
         }
@@ -2150,7 +2186,9 @@ final class BotBrain {
 
     private void planNextSwing(Skill skill) {
         counterStrafed = false;
-        lateSwing = !skill.perfect() && !Experiments.on(bot, "nolate") && (random.nextFloat() < skill.lateChance || lapsing());
+        float late = skill.lateChance;
+        if (trained(skill, Technique.TEMPO_HIT)) late *= skill.trained(Technique.INTERCEPT) ? 0.18f : 0.4f;
+        lateSwing = !skill.perfect() && !Experiments.on(bot, "nolate") && (random.nextFloat() < late || lapsing());
         misjudgedReach = skill.reachMisjudge > 0 && !Experiments.on(bot, "nomisjudge") && random.nextFloat() < skill.reachMisjudgeChance;
         readySince = -1;
         nextCharge = Mth.clamp(skill.chargeTarget + (float) random.nextGaussian() * skill.chargeSpread, 0.3f, 1f);

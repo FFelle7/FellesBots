@@ -10,6 +10,8 @@ import net.minecraft.util.Mth;
 public final class Skill {
     /** Tiers as a number: T5 = 0 ... T0 = 5, the boss 6. */
     public final float level;
+    /** Whole tier for the new routines. T0 shares the boss execution profile, but trains separately. */
+    private final int trainingLevel;
     public final int reactionTicks;
     public final float trackRate;
     public final float predict;
@@ -74,6 +76,11 @@ public final class Skill {
     boolean experimental;
 
     private Skill(Tier a, Tier b, float t, float level) {
+        this(a, b, t, level, Math.round(level));
+    }
+
+    private Skill(Tier a, Tier b, float t, float level, int trainingLevel) {
+        this.trainingLevel = trainingLevel;
         this.level = level;
         reactionTicks = Math.round(Mth.lerp(t, a.reactionTicks, b.reactionTicks));
         trackRate = Mth.lerp(t, a.trackRate, b.trackRate);
@@ -109,6 +116,7 @@ public final class Skill {
         boolean berserk = stance == Stance.BERSERK;
         boolean fortress = stance == Stance.FORTRESS;
         level = base.level;
+        trainingLevel = base.trainingLevel;
         reactionTicks = base.reactionTicks;
         trackRate = base.trackRate;
         predict = base.predict;
@@ -152,9 +160,9 @@ public final class Skill {
 
     /** @param form tiers above (positive) or below (negative) the bot's tier it really plays at */
     static Skill of(Tier tier, float form) {
-        // T0 and the Final Boss are one tier now: T0 plays exactly as the boss.
+        // Both use the same execution settings. Keep their distinct levels for technique selection.
         if (tier == Tier.BOSS || tier == Tier.T0) {
-            return new Skill(Tier.BOSS, Tier.BOSS, 0, Tier.BOSS.ordinal());
+            return new Skill(Tier.BOSS, Tier.BOSS, 0, Tier.BOSS.ordinal(), tier.ordinal());
         }
         Tier[] tiers = Tier.values();
         float level = Mth.clamp(tier.ordinal() + form, 0, Tier.T0.ordinal());
@@ -168,9 +176,14 @@ public final class Skill {
         return new Skill(numbers, numbers, 0, level);
     }
 
-    /** True for the Final Boss, which never makes a mistake. */
+    /** Both top tiers retain one-tick execution. */
     public boolean perfect() {
         return level >= Tier.BOSS.ordinal();
+    }
+
+    /** Advanced routines unlock for the entire tier, including the low end of its form range. */
+    boolean trained(Technique technique) {
+        return !legacy && trainingLevel >= technique.from.ordinal();
     }
 
     /** @return true if this skill knows the technique at all */

@@ -51,6 +51,10 @@ public interface Mode {
         return false;
     }
 
+    /** Optional movement for a practice target. The bot still skips combat and runs normal movement safety. */
+    default void idleInput(FakePlayer bot) {
+    }
+
     /**
      * The arena this bot fights in, if the mode wants FFA-style behaviour: the bot searches the whole arena for
      * targets, is brought back inside if it leaves, and may seek the arena's maces. Null for everything else.

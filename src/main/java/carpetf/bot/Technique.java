@@ -241,7 +241,20 @@ enum Technique {
     /** Step to the edge of their reach to draw a swing, step out, punish the whiff (seen them swing early). */
     BAIT(Tier.T2, true),
     /** They close in while their swing is visibly still recharging: step in and hit first (TacticalLayer PUNISH). */
-    OVEREXTEND_PUNISH(Tier.T2, true);
+    OVEREXTEND_PUNISH(Tier.T2, true),
+
+    /** Put the crosshair on the near face when a centre ray would miss at the edge of reach. */
+    EDGE_AIM(Tier.T2, true),
+    /** Brake a dive before overshooting, and strike before a moving target leaves the landing area. */
+    DIVE_INTERCEPT(Tier.T2, true),
+    /** Take a contested swing a tick early, save full damage for uncontested hits. */
+    TEMPO_HIT(Tier.T2, true),
+    /** Close on the opponent's recovery without walking into a charged trade. */
+    INTERCEPT(Tier.T1, true),
+    /** Let a rushing opponent take the last step into a charged first hit. */
+    STOP_HIT(Tier.T0, true),
+    /** Time a sprint jump to descend into contact, or brake early against a close rush. */
+    COUNTER_ENTRY(Tier.BOSS, true);
 
     final Tier from;
     /** Added in the combat rework; bot-vs-bot tests turn these off for "legacy" bots to compare against. */

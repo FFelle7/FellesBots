@@ -38,6 +38,7 @@ public final class UnitTests {
         Bootstrap.bootStrap();
         Map<String, Test> tests = new java.util.LinkedHashMap<>();
         tests.put("commands", UnitTests::commands);
+        tests.put("tier training, reach and trade timing", UnitTests::combat);
         tests.put("safe files", UnitTests::safeFiles);
         tests.put("damaged leaderboard is kept", UnitTests::damagedLeaderboard);
         tests.put("leaderboard limit", UnitTests::leaderboardLimit);
@@ -72,6 +73,31 @@ public final class UnitTests {
 
     private static void check(boolean ok, String what) {
         if (!ok) throw new AssertionError(what);
+    }
+
+    private static void combat(Path folder) {
+        check(!Skill.of(Tier.T3, .45f).trained(Technique.EDGE_AIM), "high T3 keeps its baseline");
+        check(Skill.of(Tier.T2, -.45f).trained(Technique.EDGE_AIM), "low T2 remembers edge aim");
+        check(!Skill.of(Tier.T2, .45f).trained(Technique.INTERCEPT), "T1 intercept gate");
+        check(Skill.of(Tier.T1, -.45f).trained(Technique.INTERCEPT), "low T1 cuts off retreats");
+        var t0 = Skill.of(Tier.T0, -.45f);
+        var boss = Skill.of(Tier.BOSS, -.45f);
+        check(t0.perfect() && boss.perfect() && t0.reactionTicks == 1, "T0 and Boss retain execution");
+        check(t0.trained(Technique.STOP_HIT) && !t0.trained(Technique.COUNTER_ENTRY), "T0 brake only");
+        check(boss.trained(Technique.COUNTER_ENTRY), "Boss reads contact time");
+        boss.legacy = true;
+        check(!boss.trained(Technique.EDGE_AIM), "legacy baseline");
+        var eye = new Vec3(0, 1.62, 0);
+        var point = Aim.edgePoint(eye, new Vec3(3.2, 1.35, 0), .6, 1.8);
+        check(point.x > 2.9 && point.x < 3 && point.y == eye.y, "aim just inside nearest face");
+        var far = Aim.edgePoint(eye, new Vec3(3.6, 1.35, 0), .6, 1.8);
+        check(far.distanceTo(eye) > 3, "aim cannot bring an unreachable box into range");
+        var ready = new Perception.Seen(Vec3.ZERO, Vec3.ZERO, 12, 13, false, false, false, false, 3);
+        var eating = new Perception.Seen(Vec3.ZERO, Vec3.ZERO, 12, 13, true, false, false, false, 3);
+        check(BotBrain.tempoThreshold(.97f, ready, 2) == .91f, "take the contested trade");
+        check(BotBrain.tempoThreshold(.97f, ready, 4) == .97f, "let the weapon charge");
+        check(BotBrain.tempoThreshold(.97f, eating, 0) == .97f, "take full damage against healing");
+        check(BotBrain.tempoThreshold(.97f, null, 0) == .97f, "no read without a sample");
     }
 
     // --- /bot ---

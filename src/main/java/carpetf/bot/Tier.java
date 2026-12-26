@@ -140,10 +140,10 @@ public enum Tier {
             case T5 -> "Below average. W-taps and crits now and then, uses shields, webs, pearls and potions, but sloppily";
             case T4 -> "An average player. Steady W-taps and crits, S-taps, jump resets, water clutches and web combos";
             case T3 -> "A good player. Fast, accurate and rarely off; stun-slams and Breach-swaps with a mace";
-            case T2 -> "Very good. Quicker reactions and tighter aim than T3, almost every hit lands at full charge";
-            case T1 -> "One of the best players in the world. Every technique, elytra dives included, almost never off";
-            case T0 -> "The Final Boss: plays perfectly, berserk or as a fortress. No hacks";
-            case BOSS -> "Plays perfectly, berserk or as a fortress: one-tick reactions, every hit a crit. No hacks";
+            case T2 -> "Times contested hits, aims at the nearest edge and brakes mace dives";
+            case T1 -> "Cuts off retreats, backs out during cooldown and chains elytra dives";
+            case T0 -> "Brakes against a rush to take the first hit. Reacts in one tick";
+            case BOSS -> "Reads closing speed and times jumping crits for first contact";
         };
     }
 }

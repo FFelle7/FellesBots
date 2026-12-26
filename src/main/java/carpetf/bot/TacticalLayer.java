@@ -49,6 +49,7 @@ final class TacticalLayer {
     private @Nullable Objective next;
     private int nextUntil;
     private int baitPhase;
+    private int stopStarted = -100;
     private float spacingSlack;
     private int lastHurt;
     private final Map<Objective, Float> scores = new EnumMap<>(Objective.class);
@@ -79,6 +80,7 @@ final class TacticalLayer {
     void tick(ServerPlayer target, Skill skill) {
         int now = bot.tickCount;
         if (target != outcomeTarget) {
+            stopStarted = -100;
             java.util.Arrays.fill(outcomeSum, 0f);
             java.util.Arrays.fill(outcomeWeight, 0f);
             openOutcome(target);
@@ -314,6 +316,44 @@ final class TacticalLayer {
             }
             case HEAL, REPOSITION -> {
             }
+        }
+    }
+
+    /** Signed radial speed from a reaction-delayed sample. Never extrapolate a pearl teleport. */
+    double closingSpeed(Skill skill) {
+        Perception.Seen seen = brain.perception.seen(skill.reactionTicks);
+        if (seen == null || seen.velocity().horizontalDistanceSqr() > 0.64) return 0;
+        Vec3 offset = seen.pos().subtract(bot.position()).multiply(1, 0, 1);
+        double flat = offset.horizontalDistance();
+        return flat < 1 ? 0 : -seen.velocity().dot(offset) / flat;
+    }
+
+    /** Adjust the final step before crowd positioning and terrain safety get the last word. */
+    void intercept(Skill skill, double dist, boolean inReach) {
+        if (dist > 5.8 || dist < 2.4 || objective == Objective.HEAL || objective == Objective.DISENGAGE
+            || objective == Objective.REPOSITION || objective == Objective.DEFEND || brain.sTapping()) return;
+        int delay = skill.reactionTicks;
+        Perception.Seen seen = brain.perception.seen(delay);
+        if (seen == null || seen.blocking() || seen.eating() || seen.webbed()) return;
+        double closing = closingSpeed(skill);
+        int theirs = brain.perception.theirChargeIn(delay);
+        float mine = brain.ticksUntilCharged();
+        double gap = dist - (bot.entityInteractionRange() + 0.3);
+        // Brake for at most three ticks, then commit. Two opponents waiting for entry must not deadlock.
+        int elapsed = bot.tickCount - stopStarted;
+        if (skill.trained(Technique.STOP_HIT) && !inReach && mine <= 1 && theirs <= 2 && bot.onGround()
+            && closing > 0.10 && gap < (skill.trained(Technique.COUNTER_ENTRY) ? 0.64 : 0.4)
+            && (elapsed < 3 || elapsed >= 10)) {
+            if (elapsed >= 10) stopStarted = bot.tickCount;
+            bot.zza = gap < 0.2 ? -1f : 0f;
+            bot.xxa *= 0.35f;
+            Experiments.count(bot, "stop hit");
+        } else if (mine <= 2 && !inReach && (closing < 0.04 || theirs > 2)) {
+            bot.zza = 1f;
+            bot.xxa *= 0.2f;
+        } else if (mine > 2 && theirs + 1 < mine && gap < 0.55) {
+            bot.zza = -1f;
+            bot.xxa *= 0.35f;
         }
     }
 

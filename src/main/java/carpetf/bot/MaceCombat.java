@@ -221,7 +221,8 @@ final class MaceCombat {
         // The boss and T0 only go up when the smash will land: the target webbed, eating, shield down, or right
         // next to it. A whiffed launch hands the opponent free hits.
         boolean sure = BotWorld.isWeb(bot.level(), target.blockPosition()) || dist <= 3.2;
-        if (skill.knows(Technique.SURE_SMASH) && !Experiments.on(bot, "nosure")) {
+        if ((skill.knows(Technique.SURE_SMASH) || brain.trained(skill, Technique.DIVE_INTERCEPT))
+            && !Experiments.on(bot, "nosure")) {
             ItemStack shield = target.getOffhandItem();
             sure |= (target.isUsingItem() && !target.isBlocking())
                 || (ItemKinds.isShield(shield) && target.getCooldowns().isOnCooldown(shield));
@@ -517,7 +518,14 @@ final class MaceCombat {
         int ticksDown = ticksToFall(height - 1.5);
         // Where to come down: where it is (T3), or where it's going (T2+).
         Vec3 landing = target.position();
-        if (skill.knows(Technique.MACE_LEAD)) {
+        boolean intercept = brain.trained(skill, Technique.DIVE_INTERCEPT) && !Experiments.on(bot, "nodrift");
+        Vec3 drift = intercept ? drift(skill) : Vec3.ZERO;
+        if (intercept) {
+            landing = landing.add(drift.scale(Math.min(ticksDown, 10) * skill.predict));
+            // Air steering changes velocity slowly. Subtract the horizontal travel already committed.
+            Vec3 momentum = bot.getDeltaMovement().multiply(1, 0, 1);
+            landing = landing.subtract(momentum.scale(Math.min(ticksDown, 6)));
+        } else if (skill.knows(Technique.MACE_LEAD)) {
             Vec3 step = new Vec3(target.getX() - target.xo, 0, target.getZ() - target.zo);
             if (step.lengthSqr() < 1) {
                 landing = landing.add(step.scale(Math.min(ticksDown, 20) * skill.predict));
@@ -533,13 +541,13 @@ final class MaceCombat {
             side = side.lengthSqr() < 0.01 ? new Vec3(1, 0, 0) : side.normalize();
             landing = target.position().add(side.scale(1.5));
         }
-        if (!smashedThisFlight || skill.knows(Technique.WIND_BURST_POGO)) {
-            steer(landing);
-        }
-        if (relaunch(target, skill, flat, height)) {
-            return true;
-        }
-        brain.aim.track(target, skill);
+        boolean steerFlight = !smashedThisFlight || skill.knows(Technique.WIND_BURST_POGO);
+        if (!intercept && steerFlight) steer(landing);
+        boolean launching = relaunch(target, skill, flat, height);
+        if (!launching) brain.aim.track(target, skill);
+        // Movement is relative to the final yaw, especially important when crossing above the target.
+        if (intercept && steerFlight) steer(landing);
+        if (launching) return true;
         double fall = bot.fallDistance + Math.max(0, height - 1.5);
         holdFlightWeapon(skill, fall);
 
@@ -565,7 +573,7 @@ final class MaceCombat {
         if (bubbling) {
             wait = false;
         }
-        if (wait && !lastTickInReach(target)) {
+        if (wait && !lastTickInReach(target, drift)) {
             return true;
         }
         smash(target, skill);
@@ -593,12 +601,22 @@ final class MaceCombat {
         return 80;
     }
 
+    /** Ignore teleports. A reversal shortens the lead, so a last-second dodge doesn't send us past them. */
+    private Vec3 drift(Skill skill) {
+        var seen = brain.perception.seen(skill.reactionTicks);
+        var older = brain.perception.seen(skill.reactionTicks + 1);
+        if (seen == null || older == null) return Vec3.ZERO;
+        Vec3 v = seen.velocity().multiply(1, 0, 1);
+        if (v.lengthSqr() > 0.49) return Vec3.ZERO;
+        return v.dot(older.velocity()) < 0 ? v.scale(0.35) : v;
+    }
+
     /** True if next tick it would be out of reach, or on the ground: smash now. */
-    private boolean lastTickInReach(ServerPlayer target) {
+    private boolean lastTickInReach(ServerPlayer target, Vec3 drift) {
         Vec3 velocity = bot.getDeltaMovement();
         Vec3 next = bot.getEyePosition().add(velocity.x, (velocity.y - GRAVITY) * DRAG, velocity.z);
         double reach = bot.entityInteractionRange();
-        boolean stillInReach = target.getBoundingBox().distanceToSqr(next) < reach * reach;
+        boolean stillInReach = target.getBoundingBox().distanceToSqr(next.subtract(drift)) < reach * reach;
         boolean landing = bot.getY() + (velocity.y - GRAVITY) * DRAG <= groundBelow() + 0.1;
         return !stillInReach || landing;
     }
@@ -771,6 +789,9 @@ final class MaceCombat {
         // T1 and up go for the counter first: a wind charge into the diver blows it off course. T2 sometimes does.
         boolean counterFirst = skill.knows(Technique.STUN_SLAM) || brain.random.nextFloat() < 0.4f;
         if (counterFirst && windCounter(target, skill, impact)) {
+            if (brain.trained(skill, Technique.DIVE_INTERCEPT) && !Experiments.on(bot, "nododge")) {
+                dodge(target, skill);
+            }
             return true;
         }
         if (bubble && (stunnable || !shield) && webBubble(skill, impact)) {
@@ -922,10 +943,35 @@ final class MaceCombat {
         return true;
     }
 
+    /** Strafe across the incoming flight line. Keep the same side until this dive is over. */
+    private int dodgeAt = -100;
+    private int diver;
+    private Vec3 escape = Vec3.ZERO;
+
+    private void dodge(ServerPlayer target, Skill skill) {
+        if (diver != target.getId() || bot.tickCount - dodgeAt > 5) {
+            diver = target.getId();
+            Vec3 v = drift(skill);
+            Vec3 away = bot.position().subtract(target.position()).multiply(1, 0, 1);
+            Vec3 side = new Vec3(-v.z, 0, v.x).normalize();
+            if (v.lengthSqr() < 0.005) side = new Vec3(-away.z, 0, away.x).normalize();
+            if (side.lengthSqr() < 0.01) side = new Vec3(1, 0, 0);
+            if (side.dot(away) < 0) side = side.scale(-1);
+            escape = side.add(away.normalize().scale(0.65)).normalize();
+            Experiments.count(bot, "dodge dive");
+        }
+        dodgeAt = bot.tickCount;
+        steer(bot.position().add(escape.scale(4)));
+    }
+
     /** Steps out from under the diver as late as its tier dares; the diver can barely steer in the air. */
     private void sidestep(ServerPlayer target, Skill skill, int impact) {
         int late = skill.perfect() ? 8 : 10 + Math.round(skill.timingError * 3);
         brain.aim.track(target, skill);
+        if (brain.trained(skill, Technique.DIVE_INTERCEPT) && !Experiments.on(bot, "nododge")) {
+            dodge(target, skill);
+            return;
+        }
         if (impact > late && skill.knows(Technique.MACE_DEFENSE)) {
             return;
         }

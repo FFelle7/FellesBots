@@ -60,8 +60,24 @@ final class Aim {
         // Perception lags behind a moving target by about this many ticks; good players lead to make up for it.
         double lag = (1 - skill.trackRate) / Math.max(0.05, skill.trackRate);
         Vec3 aimPoint = seen.add(velocity.multiply(1, 0, 1).scale(skill.predict * lag));
+        if (bot.brain().trained(skill, Technique.EDGE_AIM) && !Experiments.on(bot, "noedge")) {
+            Vec3 eye = bot.getEyePosition();
+            double reach = bot.entityInteractionRange();
+            double distance = eye.distanceToSqr(aimPoint);
+            if (distance > (reach - 0.2) * (reach - 0.2) && distance < (reach + 1) * (reach + 1)) {
+                aimPoint = edgePoint(eye, aimPoint, target.getBbWidth(), target.getBbHeight());
+            }
+        }
         wander(skill);
         turnTo(hands.yawTo(aimPoint) + wanderYaw, hands.pitchTo(aimPoint) + wanderPitch, skill);
+    }
+
+    /** Closest interior point of the tracked box, with small margins for drift. onTarget still tests the real ray. */
+    static Vec3 edgePoint(Vec3 eye, Vec3 point, double width, double height) {
+        double half = width * 0.42;
+        return new Vec3(Mth.clamp(eye.x, point.x - half, point.x + half),
+            Mth.clamp(eye.y, point.y - height * 0.66, point.y + height * 0.20),
+            Mth.clamp(eye.z, point.z - half, point.z + half));
     }
 
     /** Turns one tick toward a point. @return true once the crosshair is on it */
