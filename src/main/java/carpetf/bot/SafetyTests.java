@@ -304,6 +304,22 @@ public final class SafetyTests {
             Ghosts.clear();
             Ghosts.init(server);
         });
+        // 9. A practice arena keeps its bot through the respawn delay, then forgets it on removal.
+        then(1, () -> {
+            BotManager manager = BotManager.get();
+            manager.spawn("ArenaBot", idle.withRespawn(true), at).ifPresent(e -> { throw new IllegalStateException(e); });
+            FakePlayer bot = java.util.Objects.requireNonNull(manager.player("ArenaBot"));
+            bot.setHealth(0);
+            bot.die(level.damageSources().genericKill());
+        });
+        then(3, () -> {
+            BotManager manager = BotManager.get();
+            boolean waiting = !manager.isAlive("ArenaBot") && manager.containsExactName("ArenaBot")
+                && !manager.containsExactName("arenabot") && manager.count() == 1;
+            manager.remove("ArenaBot");
+            result("arena-roster", waiting && manager.count() == 0 && !manager.containsExactName("ArenaBot"),
+                "counted while waiting=" + waiting + " remaining=" + manager.count());
+        });
         then(1, () -> {
             server.getPlayerList().remove(online(server, "Crashed"));
             CarpetF.LOGGER.info("SAFETYTEST DONE pass={} fail={}", pass, fail);

@@ -275,6 +275,17 @@ public final class BotManager {
         return bots.values().stream().map(Bot::name).toList();
     }
 
+    /** Registered bots, including those waiting to respawn. Read on the server thread. */
+    public int count() {
+        return bots.size();
+    }
+
+    /** Like names().contains(name), including the exact spelling, without copying the server's roster. */
+    public boolean containsExactName(String name) {
+        Bot bot = bots.get(key(name));
+        return bot != null && bot.name().equals(name);
+    }
+
     public Optional<BotSettings> settings(String name) {
         return Optional.ofNullable(bots.get(key(name))).map(Bot::settings);
     }
