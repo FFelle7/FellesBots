@@ -53,13 +53,22 @@ final class Archery {
             return false;
         }
         BotHands hands = brain.hands;
-        boolean arrows = !bot.getProjectile(new ItemStack(Items.BOW)).isEmpty();
+        ItemStack projectile = bot.getProjectile(new ItemStack(Items.BOW));
+        boolean arrows = !projectile.isEmpty();
+        // Quick Charge III crossbow + Slow Falling arrows in Crystal PvP: loads in 0.5s and turns the target into an easy air-crystal!
+        boolean slowFallPlay = brain.explosives().activeKit() && skill.knows(Technique.CHAIN_CRYSTAL) && arrows
+            && ItemKinds.hasEffect(projectile, net.minecraft.world.effect.MobEffects.SLOW_FALLING)
+            && !target.hasEffect(net.minecraft.world.effect.MobEffects.SLOW_FALLING)
+            && hands.onHotbar(ItemKinds.CROSSBOW);
+        double closeShotDist = slowFallPlay ? 4.8 : CLOSE_SHOT_DIST;
+        double loadSafeDist = slowFallPlay ? 8.0 : LOAD_SAFE_DIST;
+        double drawDist = slowFallPlay ? 5.2 : DRAW_DIST;
         // Someone charging in from close range: swapping to the crossbow resets the melee charge, and they land the
         // first hit. Measured: this one habit made T1/T0/Boss lose to T3 on the axe kit (they had shorter cooldowns, so
         // they did it more). Keep the weapon out instead, unless the crossbow is already in hand.
         Vec3 toBot = bot.position().subtract(target.position()).multiply(1, 0, 1).normalize();
         boolean charging = brain.aim.targetVelocity().multiply(1, 0, 1).dot(toBot) > 0.08;
-        if (dist < CLOSE_SHOT_DIST && charging && !loaded(bot.getMainHandItem())) {
+        if (dist < closeShotDist && charging && !loaded(bot.getMainHandItem())) {
             return false;
         }
         // Their crossbow is loaded and in hand: start crawling through a load now and it gets shot. A player sees the
@@ -73,10 +82,10 @@ final class Archery {
             brain.start(new Shot(target, Archery::loaded, false));
         } else if (theirsLoaded && noticedTheirs && !Experiments.on(bot, "noread")) {
             return false;
-        } else if (charging && dist < LOAD_SAFE_DIST) {
+        } else if (charging && dist < loadSafeDist) {
             // Loading takes over a second at a crawl; someone sprinting at it closes the gap first. Keep the weapon.
             return false;
-        } else if (dist >= DRAW_DIST && arrows && hands.ready(ItemKinds.CROSSBOW)) {
+        } else if (dist >= drawDist && arrows && hands.ready(ItemKinds.CROSSBOW)) {
             brain.start(new Shot(target, ItemKinds.CROSSBOW, false));
         } else if (dist >= DRAW_DIST && arrows && hands.ready(ItemKinds.BOW)) {
             brain.start(new Shot(target, ItemKinds.BOW, true));

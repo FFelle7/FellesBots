@@ -412,11 +412,26 @@ final class Survival {
         if (hungry && (!skill.knows(Technique.SAFE_HEAL) || dist > 6) && startEating(skill)) {
             return true;
         }
-        return skill.knows(Technique.SAFE_HEAL) && !brain.relentlessHealer() && dist > 14 && repairArmor(skill);
+        boolean crystalRepair = brain.explosives().activeKit() && skill.knows(Technique.HIT_CRYSTAL) && dist > 7 && armorCritical();
+        return skill.knows(Technique.SAFE_HEAL) && !brain.relentlessHealer() && (dist > 14 || crystalRepair) && repairArmor(skill);
     }
 
-    /** Low on health: a wind charge at its own feet (T3+). */
+    /** Low on health: wind charge escape (T3+), or pearl out in Crystal PvP when out of hotbar/offhand totems. */
     private boolean escape(ServerPlayer target, Skill skill, float health, double dist) {
+        if (brain.explosives().activeKit() && skill.knows(Technique.PEARL_ESCAPE) && skill.knows(Technique.CHAIN_CRYSTAL)
+            && !Experiments.on(bot, "nopearl") && brain.ready("pearl") && dist < 6.5
+            && !TOTEM.test(bot.getOffhandItem()) && !hands.onHotbar(TOTEM) && hands.has(TOTEM)
+            && hands.onHotbar(ItemKinds.PEARL)) {
+            brain.cooldown("pearl", skill.cooldown(80));
+            brain.start(UseItem.throwToward(brain, ItemKinds.PEARL, 20, () -> {
+                if (brain.target() != target || !target.isAlive()) return null;
+                Vec3 away = bot.position().subtract(target.position()).multiply(1, 0, 1);
+                if (away.lengthSqr() < 1.0E-4) return null;
+                Vec3 goal = bot.position().add(away.normalize().scale(14));
+                return new float[] {hands.yawTo(goal), -22f};
+            }, 6f));
+            return true;
+        }
         if (!brain.ready("wind")) {
             return false;
         }
@@ -639,9 +654,17 @@ final class Survival {
     }
 
     private boolean needsRepair() {
+        return armorDamaged(REPAIR_AT);
+    }
+
+    private boolean armorCritical() {
+        return armorDamaged(0.65f);
+    }
+
+    private boolean armorDamaged(float threshold) {
         for (EquipmentSlot slot : REPAIRED) {
             ItemStack stack = bot.getItemBySlot(slot);
-            if (stack.isDamageableItem() && stack.getDamageValue() >= stack.getMaxDamage() * REPAIR_AT
+            if (stack.isDamageableItem() && stack.getDamageValue() >= stack.getMaxDamage() * threshold
                 && ItemKinds.enchantLevel(bot.level(), stack, Enchantments.MENDING) > 0) {
                 return true;
             }
@@ -664,8 +687,9 @@ final class Survival {
         @Override
         public boolean tick() {
             ServerPlayer target = brain.target();
+            double abortDist = armorCritical() ? 6 : 10;
             if (++ticks > MAX_TICKS || !needsRepair() || !hands.onHotbar(XP_BOTTLE)
-                || (target != null && bot.distanceTo(target) < 10)) {
+                || (target != null && bot.distanceTo(target) < abortDist)) {
                 return false;
             }
             Skill skill = bot.skill();

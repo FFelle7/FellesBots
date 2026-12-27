@@ -32,6 +32,9 @@ final class SettingsMenu extends Menu {
         button(15, Icons.toggle(Items.BRUSH, "Cleanup", BotOptions.cleanup(),
             "With nobody to fight, bots clear up placed blocks, cobwebs and water nearby (their own, or a player's from the last 5 minutes)."),
             click -> BotOptions.setCleanup(!BotOptions.cleanup()));
+        button(16, Icons.toggle(Items.END_CRYSTAL, "Crystal & anchor blasts", BotOptions.explosions(),
+            "Allow bots with crystals or respawn anchors to blow them up outside recorded arenas too."),
+            click -> BotOptions.setExplosions(!BotOptions.explosions()));
         button(22, Icons.toggle(Items.ENDER_PEARL, "Fight RTP", BotOptions.fightRtp(),
             "Start each new duel or FFA in a random location after loading the area around it (bigger for FFAs and more fighters)."),
             click -> BotOptions.setFightRtp(!BotOptions.fightRtp()));

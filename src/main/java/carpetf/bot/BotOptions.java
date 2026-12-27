@@ -24,6 +24,7 @@ import net.minecraft.util.RandomSource;
 public final class BotOptions {
     private static final String RANDOM_NAMES = "random-names";
     private static final String CLEANUP = "cleanup";
+    private static final String EXPLOSIONS = "explosions";
     private static final String RANDOM_TIERS = "random-tiers";
 
     private static volatile boolean fightRtp;
@@ -68,6 +69,7 @@ public final class BotOptions {
 
     private static volatile boolean randomNames;
     private static volatile boolean cleanup = true;
+    private static volatile boolean explosions = true;
     /** The tiers a "random" or "mixed" tier picks from (FFA, Rift Royale). Never empty, and never changed in place. */
     private static volatile Set<Tier> randomTiers = EnumSet.range(Tier.T5, Tier.T0);
 
@@ -135,6 +137,16 @@ public final class BotOptions {
         save();
     }
 
+    /** Bots carrying end crystals or respawn anchors may place and detonate them outside arenas too. */
+    public static boolean explosions() {
+        return explosions;
+    }
+
+    public static void setExplosions(boolean value) {
+        explosions = value;
+        save();
+    }
+
     static void load() {
         Path file = file();
         if (!Files.exists(file)) {
@@ -151,6 +163,7 @@ public final class BotOptions {
         fightRtp = Boolean.parseBoolean(props.getProperty("fight-rtp", "false"));
         dropLoot = Boolean.parseBoolean(props.getProperty("drop-loot", "false"));
         cleanup = Boolean.parseBoolean(props.getProperty(CLEANUP, "true"));
+        explosions = Boolean.parseBoolean(props.getProperty(EXPLOSIONS, "true"));
         classicEngine = Boolean.parseBoolean(props.getProperty("classic-engine", "false"));
         Set<Tier> pool = EnumSet.noneOf(Tier.class);
         Arrays.stream(props.getProperty(RANDOM_TIERS, "").split(",")).map(String::trim)
@@ -166,6 +179,7 @@ public final class BotOptions {
         props.setProperty("fight-rtp", Boolean.toString(fightRtp));
         props.setProperty("drop-loot", Boolean.toString(dropLoot));
         props.setProperty(CLEANUP, Boolean.toString(cleanup));
+        props.setProperty(EXPLOSIONS, Boolean.toString(explosions));
         props.setProperty("classic-engine", Boolean.toString(classicEngine));
         props.setProperty(RANDOM_TIERS, randomTiers.stream().map(Tier::id).collect(Collectors.joining(",")));
         Path file = file();

@@ -39,6 +39,7 @@ public final class UnitTests {
         Map<String, Test> tests = new java.util.LinkedHashMap<>();
         tests.put("commands", UnitTests::commands);
         tests.put("tier training, reach and trade timing", UnitTests::combat);
+        tests.put("crystal pvp tier scaling and blast math", UnitTests::crystalPvp);
         tests.put("safe files", UnitTests::safeFiles);
         tests.put("damaged leaderboard is kept", UnitTests::damagedLeaderboard);
         tests.put("leaderboard limit", UnitTests::leaderboardLimit);
@@ -98,6 +99,47 @@ public final class UnitTests {
         check(BotBrain.tempoThreshold(.97f, ready, 4) == .97f, "let the weapon charge");
         check(BotBrain.tempoThreshold(.97f, eating, 0) == .97f, "take full damage against healing");
         check(BotBrain.tempoThreshold(.97f, null, 0) == .97f, "no read without a sample");
+    }
+
+    private static void crystalPvp(Path folder) {
+        check(BotOptions.explosions(), "explosions default on so crystal kits work out of the box");
+        BotOptions.setExplosions(false);
+        BotOptions.load();
+        check(!BotOptions.explosions(), "explosions=false persists across reload");
+        BotOptions.setExplosions(true);
+        BotOptions.load();
+        check(BotOptions.explosions(), "explosions=true persists across reload");
+
+        Skill t5 = Skill.of(Tier.T5, 0), t4 = Skill.of(Tier.T4, 0), t3 = Skill.of(Tier.T3, 0),
+            t2 = Skill.of(Tier.T2, 0), t1 = Skill.of(Tier.T1, 0), t0 = Skill.of(Tier.T0, 0),
+            boss = Skill.of(Tier.BOSS, 0);
+        check(t5.knows(Technique.CRYSTAL) && !t5.knows(Technique.ANCHOR), "T5 crystals slowly, no anchors");
+        check(t4.knows(Technique.ANCHOR) && !t4.knows(Technique.HIT_CRYSTAL), "T4 unlocks anchors");
+        check(t3.knows(Technique.HIT_CRYSTAL) && !t3.knows(Technique.CHAIN_CRYSTAL), "T3 unlocks hit-crystalling");
+        check(t2.knows(Technique.CHAIN_CRYSTAL) && !t2.knows(Technique.COUNTER_CRYSTAL), "T2 unlocks chaining & double-hand");
+        check(t1.knows(Technique.COUNTER_CRYSTAL) && !t1.trained(Technique.PERFECT_CRYSTAL), "T1 unlocks counter-crystal");
+        check(t0.trained(Technique.PERFECT_CRYSTAL) && boss.trained(Technique.PERFECT_CRYSTAL), "T0 and Boss unlock 1-tick chains");
+        check(Explosives.clickPause(t5, true) > Explosives.clickPause(t4, true)
+            && Explosives.clickPause(t4, true) > Explosives.clickPause(t3, true)
+            && Explosives.clickPause(t3, true) > Explosives.clickPause(t2, true)
+            && Explosives.clickPause(t0, true) > Explosives.clickPause(boss, true), "click pause tightens cleanly with tier");
+        check(Explosives.maxChains(t5) < Explosives.maxChains(t3)
+            && Explosives.maxChains(t3) < Explosives.maxChains(t2)
+            && Explosives.maxChains(t2) < Explosives.maxChains(t1)
+            && Explosives.maxChains(t1) < Explosives.maxChains(t0)
+            && Explosives.maxChains(t0) < Explosives.maxChains(boss), "chain length scales up with tier");
+        check(Explosives.blastCooldown(t5) > Explosives.blastCooldown(t4)
+            && Explosives.blastCooldown(t4) > Explosives.blastCooldown(t3)
+            && Explosives.blastCooldown(t3) > Explosives.blastCooldown(t2)
+            && Explosives.blastCooldown(t2) > Explosives.blastCooldown(t1)
+            && Explosives.blastCooldown(t1) > Explosives.blastCooldown(t0), "blast cooldown tightens with tier");
+
+        // Vanilla blast math: raw 80 HP unarmored stays 80; full Netherite Prot4 + Blast Prot4 (20 armor, 12 toughness, 20 EPF) ~13.44 HP.
+        check(Math.abs(Explosives.applyArmorAndEpf(80f, 0f, 0f, 0f) - 80f) < 0.01f, "unarmored blast");
+        float netherite = Explosives.applyArmorAndEpf(80f, 20f, 12f, 20f);
+        check(netherite > 12f && netherite < 15f, "netherite blast prot4 reduction: " + netherite);
+        float shielded = Explosives.applyArmorAndEpf(20f, 20f, 12f, 20f);
+        check(shielded < 2.0f, "feet-covered splash is minimal: " + shielded);
     }
 
     // --- /bot ---

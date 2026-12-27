@@ -44,7 +44,9 @@ final class Refill implements BotAction {
         bot.setSprinting(false);
         boolean hit = bot.hurtTime > lastHurtTime;
         lastHurtTime = bot.hurtTime;
-        if (hit && skill.knows(Technique.SAFE_REFILL)) {
+        boolean urgentTotem = bot.getOffhandItem().isEmpty()
+            && brain.survival().offhandFromInventory(skill) == ItemKinds.TOTEM;
+        if (hit && skill.knows(Technique.SAFE_REFILL) && !urgentTotem) {
             return false;
         }
         if (closeAt >= 0) {
@@ -69,6 +71,15 @@ final class Refill implements BotAction {
             int slot = hands.inventorySlot(offhand);
             if (slot >= 0) {
                 hands.swapWithOffhand(slot);
+                return true;
+            }
+        }
+        // In Crystal PvP, keep a backup totem on the hotbar for double-handing & instant offhand swaps.
+        if (brain.explosives().activeKit() && !hands.onHotbar(ItemKinds.TOTEM) && hands.has(ItemKinds.TOTEM)) {
+            if (hands.restock()) {
+                return true;
+            }
+            if (hands.moveToHotbar(ItemKinds.TOTEM)) {
                 return true;
             }
         }

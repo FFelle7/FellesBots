@@ -36,15 +36,20 @@ final class Ranged {
      */
     private boolean pearl(ServerPlayer target, Skill skill, double dist) {
         // Relentless bots pearl from much closer, and straight up onto towers and ledges.
+        // Crystal PvP T2+ also pearls onto retreating/healing opponents to maintain crystal pressure.
         boolean relentless = brain.relentless();
-        boolean above = relentless && target.getY() - bot.getY() >= 3 && dist >= 4;
-        double minDist = above ? 4 : relentless ? RELENTLESS_PEARL_DIST : PEARL_MIN_DIST;
+        boolean crystalChase = brain.explosives().activeKit() && skill.knows(Technique.CHAIN_CRYSTAL)
+            && (brain.targetJustPopped() || (target.isUsingItem() && !target.isBlocking()) || dist >= 9.5);
+        boolean above = (relentless || crystalChase) && target.getY() - bot.getY() >= 3 && dist >= 4;
+        double minDist = above ? 4
+            : crystalChase ? (skill.knows(Technique.COUNTER_CRYSTAL) ? 7 : 8.5)
+            : relentless ? RELENTLESS_PEARL_DIST : PEARL_MIN_DIST;
         if (!skill.knows(Technique.PEARL_CHASE) || dist < minDist || dist > PEARL_MAX_DIST || !brain.ready("pearl")
             || !bot.onGround() || !bot.hasLineOfSight(target) || !brain.hands.ready(PEARL)) {
             return false;
         }
 
-        brain.cooldown("pearl", skill.cooldown(relentless ? 60 : 120));
+        brain.cooldown("pearl", skill.cooldown(relentless || crystalChase ? 60 : 120));
         brain.start(UseItem.throwToward(brain, PEARL, 30, () -> {
             if (brain.target() != target || !target.isAlive() || !bot.hasLineOfSight(target)
                 || bot.distanceTo(target) < minDist || bot.distanceTo(target) > PEARL_MAX_DIST) {

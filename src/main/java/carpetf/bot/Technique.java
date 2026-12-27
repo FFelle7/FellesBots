@@ -78,12 +78,20 @@ enum Technique {
 
     /** Drawing a bow or loading and firing a crossbow at a target out of melee reach. */
     ARCHERY(Tier.T5),
-    /** End crystals on obsidian beside the target, set off with a hit. */
-    CRYSTAL(Tier.T4),
+    /** End crystals on obsidian beside the target, set off with a hit (all tiers, scaling sharply in speed & smarts). */
+    CRYSTAL(Tier.T5),
 
     // Average players (T4) and better.
     /** A respawn anchor beside the target, charged with glowstone and set off. */
     ANCHOR(Tier.T4),
+    /** Knockback sword hit into an immediate air-crystal beneath the launched opponent, preferring feet cover. */
+    HIT_CRYSTAL(Tier.T3, true),
+    /** Pre-places crystals during i-frames, chains multiple crystals & anchor-to-crystal combos, and double-hands totems. */
+    CHAIN_CRYSTAL(Tier.T2, true),
+    /** Hijacks enemy crystals, blocks own feet before anchor blasts, and runs fast hotbar crystal flicks. */
+    COUNTER_CRYSTAL(Tier.T1, true),
+    /** Frame-exact 1-tick obsidian/crystal/anchor chains and double-pop timing. */
+    PERFECT_CRYSTAL(Tier.T0, true),
     /** Backing off right after a hit so the opponent can't trade back. */
     S_TAP(Tier.T4),
     /** Jumping before the cooldown is back, so the crit lands the moment it is. */

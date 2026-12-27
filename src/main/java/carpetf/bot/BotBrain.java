@@ -325,8 +325,9 @@ final class BotBrain {
             runAction();
             return;
         }
-        // Take a clean boss melee opening before spending the tick on a web, refill or buff.
+        // Take a clean boss melee opening before spending the tick on a web, refill or buff (unless Crystal PvP wants the tick).
         if (skill.perfect() && target != null && bot.getHealth() > skill.healBelow
+            && !explosives.wantsCrystalPriority(target, skill)
             && inAttackRange(target) && bot.hasLineOfSight(target)
             && (target.isBlocking() || bot.getAttackStrengthScale(0.5f) >= nextCharge)) {
             aim.track(target, skill);
@@ -572,6 +573,10 @@ final class BotBrain {
         return survival;
     }
 
+    Explosives explosives() {
+        return explosives;
+    }
+
     void start(BotAction next) {
         cancelAction();
         action = next;
@@ -679,7 +684,8 @@ final class BotBrain {
         if (!noticed("refill", needed && safe, skill)) {
             return false;
         }
-        cooldown("refill", REFILL_COOLDOWN);
+        boolean crystalTotemRefill = explosives.activeKit() && !hands.onHotbar(ItemKinds.TOTEM) && hands.has(ItemKinds.TOTEM);
+        cooldown("refill", crystalTotemRefill ? 14 : REFILL_COOLDOWN);
         start(new Refill(this));
         return true;
     }
@@ -690,19 +696,31 @@ final class BotBrain {
     private int targetPoppedAt = -1000;
 
     /**
-     * Watches for the opponent's totem popping, as a player sees it: the totem leaves its hand and it's at a sliver of
-     * health with the totem's absorption and regeneration on. (Swapping a totem back for a shield happens at high
-     * health, so it doesn't look like this.)
+     * Watches for the opponent's totem popping, as a player sees it: the totem leaves its hand (or fresh totem
+     * absorption + fire resistance appears on a hit if they double-handed / re-totemed immediately).
      */
     private void watchTotem(ServerPlayer target) {
         boolean holds = ItemKinds.TOTEM.test(target.getOffhandItem()) || ItemKinds.TOTEM.test(target.getMainHandItem());
-        // The pop itself is plain to see (particles, sound); its health isn't, so no health check (1.1.4).
-        if (targetHeldTotem && !holds && target.hasEffect(MobEffects.ABSORPTION)
-            && target.hasEffect(MobEffects.REGENERATION) && target.hurtTime > 0) {
+        MobEffectInstance abs = target.getEffect(MobEffects.ABSORPTION);
+        boolean freshTotemEffects = abs != null && abs.getAmplifier() >= 1 && abs.getDuration() >= 96
+            && target.hasEffect(MobEffects.REGENERATION) && target.hasEffect(MobEffects.FIRE_RESISTANCE);
+        if (targetHeldTotem && target.hurtTime > 0
+            && ((!holds && target.hasEffect(MobEffects.ABSORPTION) && target.hasEffect(MobEffects.REGENERATION))
+                || (freshTotemEffects && bot.tickCount - targetPoppedAt > 15))) {
             targetPoppedAt = bot.tickCount;
             Experiments.count(bot, "saw pop");
         }
         targetHeldTotem = holds;
+    }
+
+    /** True shortly after the opponent popped a totem (double-pop window for Crystal PvP). */
+    boolean targetJustPopped() {
+        return bot.tickCount - targetPoppedAt <= 35;
+    }
+
+    /** True when the opponent is visibly not holding a totem in either hand. */
+    boolean targetUnhanded() {
+        return target != null && !ItemKinds.TOTEM.test(target.getOffhandItem()) && !ItemKinds.TOTEM.test(target.getMainHandItem());
     }
 
     /** Their totem just popped ({@link Technique#TOTEM_PUNISH}): web them and stay on them before they recover. */
@@ -1944,6 +1962,9 @@ final class BotBrain {
         if (bot.settings().kit().name().equals("axe") && !Experiments.on(bot, "swordmain") && hands.onHotbar(ItemKinds::isAxe)) {
             return ItemKinds::isAxe;
         }
+        if (explosives.shouldDoubleHand(target, skill)) {
+            return ItemKinds.TOTEM;
+        }
         return hands.onHotbar(ItemKinds::isSword) ? ItemKinds::isSword : ItemKinds::isAxe;
     }
 
@@ -2000,6 +2021,10 @@ final class BotBrain {
         // Crit-deflect: they are jumping in for a crit and are about to land it. A sprint hit now knocks them out of it.
         if (!target.onGround() && target.getDeltaMovement().y < 0.1 && bot.distanceTo(target) < 3.6
             && bot.getAttackStrengthScale(0.5f) >= 0.9f && critDeflect(skill)) {
+            crit = false;
+        }
+        // Hit-crystal setup: use a sprint hit (maximum Knockback I launch) rather than a stationary crit.
+        if (explosives.wantsKnockbackSetup(target, skill)) {
             crit = false;
         }
         critWanted = crit;
@@ -2075,6 +2100,7 @@ final class BotBrain {
             }
             bot.attack(target);
             lastHitLanded = bot.tickCount;
+            explosives.onMeleeHit(target);
             if (engaged) {
                 hitsThisExchange++;
                 runFor = lastHitTaken < lastHitLanded - 1 && runFor > 0 ? runFor + 1 : 1;
