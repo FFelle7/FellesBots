@@ -287,9 +287,7 @@ final class Explosives {
             Vec3 centre;
             if (crystal) {
                 BlockPos above = pos.above();
-                if (!level.isEmptyBlock(above)
-                    || !level.getEntities((Entity) null, new AABB(above.getX(), above.getY(), above.getZ(),
-                        above.getX() + 1, above.getY() + 2, above.getZ() + 1)).isEmpty()) {
+                if (!crystalSpace(level, above)) {
                     continue;
                 }
                 centre = Vec3.atBottomCenterOf(pos).add(0, 1, 0);
@@ -506,6 +504,12 @@ final class Explosives {
         return impact <= 0 ? 0 : (float) ((impact * impact + impact) / 2 * 7 * reach + 1);
     }
 
+    /** Check again just before placement. A player can step over the base during the hotbar switch. */
+    static boolean crystalSpace(Level level, BlockPos above) {
+        return level.isEmptyBlock(above)
+            && level.getEntities((Entity) null, new AABB(above).expandTowards(0, 1, 0)).isEmpty();
+    }
+
     /** Active spacing + strafing during crystal/anchor sequences while staying cleanly inside punch reach. */
     private void crystalMove(ServerPlayer target, BlockPos base, Skill skill, @Nullable EndCrystal activeCrystal) {
         if (activeCrystal != null && !inReach(activeCrystal.getBoundingBox())) {
@@ -620,7 +624,7 @@ final class Explosives {
             if (!hands.onHotbar(END_CRYSTAL)) {
                 return false;
             }
-            if (!level.isEmptyBlock(above)) {
+            if (!crystalSpace(level, above)) {
                 return retarget(skill);
             }
             Vec3 clickPt = blockFaceAim(base);
@@ -660,10 +664,8 @@ final class Explosives {
                 anyTotem = true;
             }
 
-            Vec3 eye = bot.getEyePosition();
-            Vec3 end = eye.add(bot.getLookAngle().scale(bot.entityInteractionRange()));
-            boolean onIt = crystal.getBoundingBox().contains(eye) || crystal.getBoundingBox().clip(eye, end).isPresent();
-            if (!onIt || ticks < nextClick) {
+            // A new block between us and the crystal stops the click, just like a melee swing.
+            if (ticks < nextClick || !brain.aim.onTarget(crystal, bot.entityInteractionRange())) {
                 return true;
             }
             // Wait for our own previous crystal's 10-tick i-frames to expire so the pop deals 100% full damage.
@@ -703,7 +705,7 @@ final class Explosives {
             BlockPos above = base.above();
             if (level.getBlockState(base).is(Blocks.OBSIDIAN) || level.getBlockState(base).is(Blocks.BEDROCK)) {
                 Vec3 centre = Vec3.atBottomCenterOf(base).add(0, 1, 0);
-                if (level.isEmptyBlock(above) && blockFaceAim(base) != null
+                if (crystalSpace(level, above) && blockFaceAim(base) != null
                     && score(centre, CRYSTAL_POWER, target, skill, false, base) >= 1.5f) {
                     nextClick = ticks + clickPause(skill, false);
                     if (skill.trained(Technique.PERFECT_CRYSTAL)) {

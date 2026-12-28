@@ -35,17 +35,17 @@ public final class BotManager {
     private static volatile @Nullable BotManager instance;
 
     /** @param player the live entity, or null while waiting to respawn */
-    private record Bot(String name, BotSettings settings, SpawnPoint spawn, @Nullable FakePlayer player) {
+    private record Bot(String name, BotSettings settings, SpawnPoint spawn, SpawnPoint initialSpawn, @Nullable FakePlayer player) {
         Bot withPlayer(@Nullable FakePlayer player) {
-            return new Bot(name, settings, spawn, player);
+            return new Bot(name, settings, spawn, initialSpawn, player);
         }
 
         Bot withSpawn(SpawnPoint spawn) {
-            return new Bot(name, settings, spawn, player);
+            return new Bot(name, settings, spawn, initialSpawn, player);
         }
 
         Bot withSettings(BotSettings settings) {
-            return new Bot(name, settings, spawn, player);
+            return new Bot(name, settings, spawn, initialSpawn, player);
         }
     }
 
@@ -177,7 +177,7 @@ public final class BotManager {
         if (server.getPlayerList().getPlayerByName(name) != null) {
             return Optional.of("A player named " + name + " is online");
         }
-        Bot bot = new Bot(name, settings, at, null);
+        Bot bot = new Bot(name, settings, at, at, null);
         bots.put(key(name), bot);
         try {
             spawnEntity(bot);
@@ -286,6 +286,12 @@ public final class BotManager {
         return bot != null && bot.name().equals(name);
     }
 
+    /** Callers retaining a unique spawn point can distinguish their bot from a later reuse of its name. */
+    public boolean containsExactName(String name, SpawnPoint initialSpawn) {
+        Bot bot = bots.get(key(name));
+        return bot != null && bot.name().equals(name) && bot.initialSpawn() == initialSpawn;
+    }
+
     public Optional<BotSettings> settings(String name) {
         return Optional.ofNullable(bots.get(key(name))).map(Bot::settings);
     }
@@ -325,7 +331,7 @@ public final class BotManager {
             bots.put(key(name), bot.withPlayer(null));
             schedule(RESPAWN_DELAY_TICKS, () -> {
                 Bot waiting = bots.get(key(name));
-                if (waiting != null && waiting.player() == null) {
+                if (waiting != null && waiting.initialSpawn() == bot.initialSpawn() && waiting.player() == null) {
                     spawnEntity(waiting);
                 }
             });

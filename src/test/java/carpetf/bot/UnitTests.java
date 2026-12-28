@@ -5,12 +5,14 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.tree.CommandNode;
 import net.fabricmc.loader.impl.FabricLoaderImpl;
 import net.minecraft.SharedConstants;
+import net.minecraft.core.BlockPos;
 import net.minecraft.commands.CommandSource;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.server.permissions.LevelBasedPermissionSet;
 import net.minecraft.server.permissions.PermissionSet;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
 
@@ -39,6 +41,7 @@ public final class UnitTests {
         Map<String, Test> tests = new java.util.LinkedHashMap<>();
         tests.put("commands", UnitTests::commands);
         tests.put("tier training, reach and trade timing", UnitTests::combat);
+        tests.put("dive timing, landing webs and wind discipline", UnitTests::diveCounters);
         tests.put("crystal pvp tier scaling and blast math", UnitTests::crystalPvp);
         tests.put("safe files", UnitTests::safeFiles);
         tests.put("damaged leaderboard is kept", UnitTests::damagedLeaderboard);
@@ -99,6 +102,36 @@ public final class UnitTests {
         check(BotBrain.tempoThreshold(.97f, ready, 4) == .97f, "let the weapon charge");
         check(BotBrain.tempoThreshold(.97f, eating, 0) == .97f, "take full damage against healing");
         check(BotBrain.tempoThreshold(.97f, null, 0) == .97f, "no read without a sample");
+    }
+
+    private static Perception.Seen falling(Vec3 at, Vec3 step) {
+        return new Perception.Seen(at, step, 0, 0, false, false, false, true, 3);
+    }
+
+    private static void diveCounters(Path folder) {
+        Skill boss = Skill.of(Tier.BOSS, 0), t3 = Skill.of(Tier.T3, 0);
+        Vec3 eye = new Vec3(.5, 1.62, .5);
+        AABB body = new AABB(.2, 0, .2, .8, 1.8, .8);
+        java.util.function.Predicate<BlockPos> floor = pos -> pos.getY() == -1;
+        var dive = falling(new Vec3(4.5, 6, .5), new Vec3(-.25, -.5, 0));
+        check(new BlockPos(2, 0, 0).equals(MaceCombat.predictLanding(dive, boss, eye, body, floor)),
+            "aim ahead of horizontal travel, not under the diver");
+        check(MaceCombat.predictLanding(dive, t3, eye, body, floor) != null, "T3 can read a dive");
+        check(MaceCombat.predictLanding(dive, Skill.of(Tier.T4, 0), eye, body, floor) == null, "T4 keeps simpler defenses");
+        check(MaceCombat.predictLanding(dive, boss, eye, body, p -> false) == null, "no floor over a void");
+        check(new BlockPos(3, 1, 0).equals(MaceCombat.predictLanding(dive, boss, eye, body, p -> p.getY() == 0)),
+            "stop at the raised floor");
+        for (var miss : List.of(
+            falling(new Vec3(.5, 6, .5), new Vec3(0, -.5, 0)),
+            falling(new Vec3(5.5, 6, .5), new Vec3(0, -.5, 0)),
+            falling(new Vec3(2.5, 6, .5), new Vec3(0, .3, 0)),
+            falling(new Vec3(2.5, 6, .5), new Vec3(2, -.5, 0)),
+            falling(new Vec3(2.5, 1, .5), new Vec3(0, -1, 0)),
+            falling(new Vec3(2.5, 30, .5), new Vec3(0, -.5, 0)))) {
+            check(MaceCombat.predictLanding(miss, boss, eye, body, floor) == null, "unsafe or uncertain landing " + miss);
+        }
+        check(Ranged.windDelay(boss.in(Stance.BERSERK)) == 120 && Ranged.windDelay(t3) > 120,
+            "even the fastest wind counter waits at least six seconds");
     }
 
     private static void crystalPvp(Path folder) {
@@ -170,6 +203,8 @@ public final class UnitTests {
             check(!node.canUse(player) && node.canUse(operator), "/kill " + literal + " is for operators");
         }
         check(!dispatcher.getRoot().getChild("tpalll").canUse(player), "/tpalll is for operators");
+        var mace = dispatcher.parse("bot spawn t3 dia-v2+mace Diver", operator);
+        check(!mace.getReader().canRead() && mace.getExceptions().isEmpty(), "explicit mace variant parses");
         var parsed = dispatcher.parse("bot leave", player);
         check(!parsed.getReader().canRead() && parsed.getExceptions().isEmpty(), "/bot leave parses for a player");
         // Without a server the menu can't open; for a player it must not even try.

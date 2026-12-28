@@ -101,6 +101,19 @@ public final class KitRegistry {
         return List.copyOf(kits.keySet());
     }
 
+    /** Compact command argument, e.g. dia-v2+mace. Unsupported variants must never silently spawn the base kit. */
+    public static Optional<Kit> findSpawnKit(String raw) {
+        String name = raw.toLowerCase(Locale.ROOT);
+        if (!name.endsWith("+mace")) return find(name);
+        return Optional.ofNullable(maceKits.get(name.substring(0, name.length() - "+mace".length())));
+    }
+
+    public static List<String> spawnNames() {
+        List<String> names = new ArrayList<>(kits.keySet());
+        maceKits.keySet().forEach(name -> names.add(name + "+mace"));
+        return List.copyOf(names);
+    }
+
     /** The kit's mace version (the kit itself if it already is one, or has none). */
     public static Kit withMace(Kit kit) {
         return maceKits.getOrDefault(kit.name(), kit);

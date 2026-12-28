@@ -4,6 +4,7 @@ import carpetf.CarpetF;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -17,10 +18,13 @@ import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import java.util.function.Predicate;
 
 /**
@@ -44,6 +48,7 @@ public final class BlockJournal {
     private final Map<BlockPos, Entry> original = new LinkedHashMap<>();
     private boolean full;
     private final long startedAt;
+    private final Set<UUID> preexisting = new HashSet<>();
     /** Set while a gradual restore is under way: the newest-first order being worked through. */
     private List<BlockPos> restoreOrder;
     private int restoreIndex;
@@ -57,6 +62,9 @@ public final class BlockJournal {
         this.maxZ = maxZ;
         this.clearDrops = clearDrops;
         this.startedAt = level.getGameTime();
+        // Tick age alone cannot distinguish a fresh drop on this same tick, or one in an idle chunk.
+        level.getEntities((Entity) null, area(), e -> e instanceof EndCrystal || (clearDrops && isDrop(e)))
+            .forEach(e -> preexisting.add(e.getUUID()));
     }
 
     /**
@@ -171,8 +179,7 @@ public final class BlockJournal {
             stopRecording();
             AABB area = area();
             // End crystals placed during the match (placed ones have no base plate) go with it.
-            long age = level.getGameTime() - startedAt + 1;
-            level.getEntitiesOfClass(EndCrystal.class, area, crystal -> !crystal.showsBottom() && crystal.tickCount <= age)
+            level.getEntitiesOfClass(EndCrystal.class, area, crystal -> !crystal.showsBottom() && createdDuringMatch(crystal))
                 .forEach(EndCrystal::discard);
             // Empty containers first, so breaking them doesn't spill their contents everywhere.
             for (BlockPos pos : original.keySet()) {
@@ -237,10 +244,16 @@ public final class BlockJournal {
         return new AABB(minX, level.getMinY(), minZ, maxX + 1, level.getMaxY(), maxZ + 1);
     }
 
+    private static boolean isDrop(Entity e) {
+        return e instanceof ItemEntity || e instanceof ExperienceOrb || e instanceof Projectile;
+    }
+
+    private boolean createdDuringMatch(Entity e) {
+        return !preexisting.contains(e.getUUID()) && e.tickCount <= level.getGameTime() - startedAt + 1;
+    }
+
     private void clearDrops(AABB area) {
-        level.getEntitiesOfClass(ItemEntity.class, area).forEach(ItemEntity::discard);
-        level.getEntitiesOfClass(ExperienceOrb.class, area).forEach(ExperienceOrb::discard);
-        level.getEntitiesOfClass(Projectile.class, area).forEach(Projectile::discard);
+        level.getEntities((Entity) null, area, e -> isDrop(e) && createdDuringMatch(e)).forEach(Entity::discard);
     }
 
     /** Server stopping: forget everything (the world is saved as is). */

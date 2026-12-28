@@ -72,7 +72,7 @@ public final class BotCommand {
                     .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(Arrays.stream(Tier.values()).map(Tier::id), builder))
                     .executes(ctx -> spawn(ctx, KitRegistry.defaultKit(), null))
                     .then(argument("kit", StringArgumentType.word())
-                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(KitRegistry.names(), builder))
+                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(KitRegistry.spawnNames(), builder))
                         .executes(ctx -> spawn(ctx, kit(ctx), null))
                         .then(argument("name", StringArgumentType.word())
                             .executes(ctx -> spawn(ctx, kit(ctx), StringArgumentType.getString(ctx, "name")))))))
@@ -189,7 +189,7 @@ public final class BotCommand {
 
     private static Kit kit(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
         String raw = StringArgumentType.getString(ctx, "kit");
-        return KitRegistry.find(raw).orElseThrow(() -> error("Unknown kit " + raw + " (" + String.join(", ", KitRegistry.names()) + ")"));
+        return KitRegistry.findSpawnKit(raw).orElseThrow(() -> error("Unknown kit " + raw + " (" + String.join(", ", KitRegistry.spawnNames()) + ")"));
     }
 
     private static CommandSyntaxException error(String message) {

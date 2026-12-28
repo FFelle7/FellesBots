@@ -2,6 +2,7 @@ package carpetf.bot;
 
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.BlockHitResult;
@@ -107,7 +108,7 @@ final class Aim {
      * True if the crosshair is on the target's hitbox within {@code reach}, i.e. a click would hit. Like a real
      * client's crosshair it stops at the first block outline in the way, so nobody hits through a cobweb.
      */
-    boolean onTarget(LivingEntity target, double reach) {
+    boolean onTarget(Entity target, double reach) {
         Vec3 eye = bot.getEyePosition();
         if (target.getBoundingBox().contains(eye)) {
             return true;

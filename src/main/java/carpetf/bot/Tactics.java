@@ -31,11 +31,9 @@ final class Tactics {
     boolean reach(ServerPlayer target, Skill skill, int stuckTicks) {
         boolean relentless = brain.relentless();
         // A target up on a ledge or tower: a wind charge at its feet gets it up there in one go.
-        if (bot.onGround() && target.getY() - bot.getY() >= 2.5 && brain.flatDistance(target) <= 7
+        if (bot.onGround() && target.onGround() && target.getY() - bot.getY() >= 2.5 && brain.flatDistance(target) <= 7
             && (relentless || skill.knows(Technique.JUMP_LAUNCH)) && skill.knows(Technique.WIND_CHARGE)
-            && brain.ready("wind jump") && brain.hands.onHotbar(ItemKinds.WIND_CHARGE)
-            && !bot.getCooldowns().isOnCooldown(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.WIND_CHARGE))) {
-            brain.cooldown("wind jump", skill.cooldown(40));
+            && Ranged.windReady(brain)) {
             brain.start(new WindJump(brain, target));
             return true;
         }
@@ -186,12 +184,14 @@ final class Tactics {
                 return false;
             }
             if (thrownAt < 0) {
-                if (!bot.onGround()) {
+                if (!bot.onGround() || !target.onGround() || target.getY() - bot.getY() < 2.5
+                    || !Ranged.windReady(brain)) {
                     return false;
                 }
                 boolean ready = brain.hands.hold(ItemKinds.WIND_CHARGE);
                 brain.aim.lookDown(skill);
                 if (ready && bot.getXRot() >= 75f && brain.hands.use()) {
+                    Ranged.reserveWind(brain, skill);
                     thrownAt = ticks;
                 }
                 return true;

@@ -1,6 +1,7 @@
 package carpetf.bot;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
@@ -13,6 +14,7 @@ import net.minecraft.world.item.component.SwingAnimation;
 import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -66,6 +68,8 @@ final class MaceCombat {
     private int bubbleUntil;
     /** When the target was last seen shooting upward (a wind-charge launch). */
     private int diverLaunchedAt = -1000;
+    private int observedDiver = -1;
+    private boolean diveCounterSpent;
     private int lastDefendCount = -1000;
     private boolean flightInReach;
     /** This flight is its own attack (launch, pearl catch, tower), not a knock-up. */
@@ -759,10 +763,8 @@ final class MaceCombat {
     }
 
     /**
-     * Someone is coming down on it with a mace. Average players don't see it coming; T3 runs; T2+ raise a shield timed
-     * for the impact, or build a cobweb bubble (a diver can't hit through it, and falling into a web cancels the fall);
-     * T1+ prefer the bubble against anyone who could stun slam the shield; and at the last moment anyone T2+ steps
-     * aside.
+     * Counter a visible dive. T3+ read the landing before spending a charge. A shield, bubble, escape or
+     * sidestep remains available if the landing is late, obstructed or out of reach.
      *
      * @return true if it used the tick
      */
@@ -786,7 +788,22 @@ final class MaceCombat {
         // The attacker could stun slam a shield if they carry an axe, which better players assume.
         boolean stunnable = skill.knows(Technique.STUN_SLAM) && brain.hands.has(ItemKinds::isAxe);
         brain.cancelAction();
-        // T1 and up go for the counter first: a wind charge into the diver blows it off course. T2 sometimes does.
+        // One counter per dive. A second throw could knock the diver out of the web.
+        if (diveCounterSpent) {
+            sidestep(target, skill, impact);
+            return true;
+        }
+        if (bubble && skill.knows(Technique.LANDING_WEB) && !brain.lapsing() && brain.ready("web")
+            && !Experiments.on(bot, "noweb") && BotWorld.touchingWeb(bot) == null) {
+            if (landingWeb(skill)) return true;
+            // Keep watching the launch until the descent gives a useful read. Start moving if directly underneath.
+            if (impact > 7 || observedStep().y > 0) {
+                brain.aim.track(target, skill);
+                if (brain.flatDistance(target) < 1.5 && !Experiments.on(bot, "nododge")) dodge(target, skill);
+                return true;
+            }
+        }
+        // No viable web in time. A wind charge into a falling diver can still blow it off course.
         boolean counterFirst = skill.knows(Technique.STUN_SLAM) || brain.random.nextFloat() < 0.4f;
         if (counterFirst && windCounter(target, skill, impact)) {
             if (brain.trained(skill, Technique.DIVE_INTERCEPT) && !Experiments.on(bot, "nododge")) {
@@ -821,22 +838,24 @@ final class MaceCombat {
      * be when the charge gets there. @return true if it used the tick
      */
     private boolean windCounter(ServerPlayer target, Skill skill, int impact) {
-        if (!skill.knows(Technique.MACE_DEFENSE) || !brain.hands.onHotbar(WIND_CHARGE)
-            || bot.getCooldowns().isOnCooldown(new ItemStack(Items.WIND_CHARGE))) {
+        if (!skill.knows(Technique.MACE_DEFENSE) || !Ranged.windReady(brain)) {
             return false;
         }
         double dist = bot.distanceTo(target);
         if (dist < 3 || dist > 18 || impact < 2 + skill.switchTicks || !bot.hasLineOfSight(target)) {
             return false;
         }
-        Vec3 step = target.position().subtract(target.xo, target.yo, target.zo);
+        Vec3 step = observedStep();
+        if (step.y >= 0 || step.horizontalDistanceSqr() > 1) return false;
         Vec3 at = target.position().add(0, target.getBbHeight() * 0.5, 0).add(step.scale(dist / 1.5 * skill.predict));
         boolean ready = brain.hands.hold(WIND_CHARGE);
         brain.aim.lookAt(at, skill);
         boolean aimed = Math.abs(Mth.wrapDegrees(brain.hands.yawTo(at) - bot.getYRot())) < 4
             && Math.abs(brain.hands.pitchTo(at) - bot.getXRot()) < 4;
-        if (ready && aimed) {
-            brain.hands.use();
+        if (ready && aimed && brain.hands.use()) {
+            diveCounterSpent = true;
+            Ranged.reserveWind(brain, skill);
+            Experiments.count(bot, "wind counter");
         }
         return true;
     }
@@ -856,44 +875,39 @@ final class MaceCombat {
         return true;
     }
 
+    private Vec3 observedStep() {
+        var seen = brain.perception.seen(0);
+        return seen == null ? Vec3.ZERO : seen.velocity();
+    }
+
     private boolean incoming(ServerPlayer target, Skill skill) {
+        if (target.getId() != observedDiver || target.onGround()) {
+            observedDiver = target.getId();
+            diverLaunchedAt = -1000;
+            diveCounterSpent = false;
+        }
         if (!skill.knows(Technique.MACE_LAUNCH) || target.onGround() || target.isFallFlying()) {
             return false;
         }
-        double targetDy = target.getY() - target.yo;
-        boolean launched = targetDy > LAUNCHED_SPEED;
+        double targetDy = observedStep().y;
+        boolean launched = targetDy > LAUNCHED_SPEED && targetDy < 3;
         double height = target.getY() - bot.getY();
-        boolean launching = skill.knows(Technique.MACE_DEFENSE) && targetDy > 0.5;
-        if (!launched) {
-            // Fast pure-math rejection before raycasts when diverLaunchedAt cannot change.
-            if (!(height > 2 || launching) || height >= 48 || brain.flatDistance(target) >= 7) {
-                return false;
-            }
-            boolean armed = MACE.test(target.getMainHandItem()) || (skill.knows(Technique.MACE_DEFENSE)
-                && (brain.hands.has(MACE) || bot.tickCount - diverLaunchedAt < 60));
-            if (!armed) {
-                return false;
-            }
-        }
-        if (!bot.hasLineOfSight(target) || (!bot.onGround() && bot.getY() - groundBelow() > 1.5)) {
-            return false;
-        }
-        // A mace in hand gives it away; better players assume anyone launched high above them has one.
-        if (launched) {
-            diverLaunchedAt = bot.tickCount;
-        }
-        // Good players know a wind-charge launch means a smash is coming, whatever is in the diver's hand.
-        boolean armed = MACE.test(target.getMainHandItem()) || (skill.knows(Technique.MACE_DEFENSE)
-            && (brain.hands.has(MACE) || bot.tickCount - diverLaunchedAt < 60));
-        // Better players react to the launch itself, not only once the diver is high up.
-        return armed && (height > 2 || launching) && height < 48 && brain.flatDistance(target) < 7;
+        boolean readsLaunch = skill.knows(Technique.MACE_DEFENSE);
+        // Judge their visible weapon or a witnessed launch. A mace in our own backpack says nothing about them.
+        boolean threat = MACE.test(target.getMainHandItem())
+            || (readsLaunch && (launched || bot.tickCount - diverLaunchedAt < 60));
+        boolean nearby = (height > 2 || (readsLaunch && targetDy > 0.5)) && height < 48 && brain.flatDistance(target) < 7;
+        if (!threat || (!launched && !nearby) || !bot.hasLineOfSight(target)
+            || (!bot.onGround() && bot.getY() - groundBelow() > 1.5)) return false;
+        if (launched) diverLaunchedAt = bot.tickCount;
+        return nearby;
     }
 
     /** Ticks until the diver is low enough to hit it. */
     private int impactTicks(ServerPlayer target) {
         double drop = target.getY() - (bot.getY() + 2.5);
         double y = 0;
-        double vy = target.getY() - target.yo;
+        double vy = observedStep().y;
         for (int t = 1; t <= 80; t++) {
             vy = (vy - GRAVITY) * DRAG;
             y += vy;
@@ -902,6 +916,65 @@ final class MaceCombat {
             }
         }
         return 80;
+    }
+
+    /**
+     * Extrapolate only what the bot saw a reaction time ago. Check the first floor crossed, even on steps,
+     * and stop if that landing cannot be webbed. A course change after the click can still beat the trap.
+     */
+    static @Nullable BlockPos predictLanding(Perception.Seen seen, Skill skill, Vec3 eye, AABB body,
+                                              Predicate<BlockPos> solidTop) {
+        Vec3 v = seen.velocity();
+        if (!skill.knows(Technique.LANDING_WEB) || !seen.airborne() || seen.webbed()
+            || v.y > 0.05 || v.y < -3 || v.horizontalDistanceSqr() > 0.49) return null;
+        double y = seen.pos().y, vy = v.y;
+        double lead = 0, speed = skill.predict;
+        for (int tick = 1; tick <= skill.reactionTicks + 10; tick++) {
+            vy = (vy - GRAVITY) * DRAG;
+            double nextY = y + vy;
+            lead += speed;
+            speed *= 0.94; // Air drag, with some input from a player still steering.
+            for (int floor = Mth.floor(y); floor >= nextY; floor--) {
+                BlockPos spot = BlockPos.containing(seen.pos().x + v.x * lead, floor, seen.pos().z + v.z * lead);
+                if (!solidTop.test(spot.below())) continue;
+                Vec3 face = Vec3.atBottomCenterOf(spot);
+                if (tick - skill.reactionTicks <= skill.switchTicks
+                    || body.inflate(0.15).intersects(new AABB(spot))
+                    || eye.distanceToSqr(face) > BotHands.BLOCK_REACH * BotHands.BLOCK_REACH) return null;
+                return spot;
+            }
+            y = nextY;
+            if (y < eye.y - BotHands.BLOCK_REACH) break;
+        }
+        return null;
+    }
+
+    private boolean landingWeb(Skill skill) {
+        var seen = brain.perception.seen(skill.reactionTicks);
+        if (seen == null || seen == brain.perception.seen(0) || !bot.onGround() || observedStep().y > 0) return false;
+        Vec3 eye = bot.getEyePosition();
+        BlockPos spot = predictLanding(seen, skill, eye, bot.getBoundingBox().expandTowards(bot.getDeltaMovement()),
+            support -> BotWorld.solidTop(bot.level(), support));
+        if (spot == null || !BotWorld.isFree(bot.level(), spot) || BotWorld.isDangerous(bot.level(), spot)
+            || !bot.isWithinBlockInteractionRange(spot.below(), 0)) return false;
+        Vec3 face = Vec3.atBottomCenterOf(spot).add(0, -0.01, 0);
+        BlockHitResult hit = bot.level().clip(new ClipContext(eye, face, ClipContext.Block.OUTLINE,
+            ClipContext.Fluid.NONE, bot));
+        if (hit.getType() != HitResult.Type.BLOCK || !hit.getBlockPos().equals(spot.below())
+            || hit.getDirection() != Direction.UP) return false;
+
+        if (bot.isUsingItem()) bot.stopUsingItem();
+        boolean ready = brain.hands.hold(COBWEB);
+        if (!brain.aim.lookAt(face, skill) || !ready) return true;
+        if (!brain.hands.placeAt(spot) || !BotWorld.isWeb(bot.level(), spot)) {
+            // A rejected click already used this tick. Fall back next tick instead of turning and clicking twice.
+            brain.cooldown("web", 10);
+            return true;
+        }
+        diveCounterSpent = true;
+        brain.cooldown("web", skill.cooldown(60));
+        Experiments.count(bot, "landing web");
+        return true;
     }
 
     /** A web at its feet, then one at its head, so a diver can't reach it. */

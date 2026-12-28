@@ -8,11 +8,13 @@ import io.netty.channel.ChannelFutureListener;
 import io.netty.channel.embedded.EmbeddedChannel;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.game.ClientboundLevelEventPacket;
+import net.minecraft.network.protocol.game.ClientboundSetHeldSlotPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerLevel;
@@ -20,6 +22,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ExperienceOrb;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
@@ -194,6 +197,7 @@ public final class SafetyTests {
         then(1, () -> {
             ServerPlayer player = join(server, "Crashed", home);
             player.getInventory().setItem(3, new ItemStack(Items.DIAMOND, 7));
+            player.getInventory().setSelectedSlot(3);
             player.getInventory().setItem(39, new ItemStack(Items.NETHERITE_HELMET));
             player.getInventory().setItem(40, new ItemStack(Items.SHIELD));
             result("store", PlayerRecovery.store(player) && PlayerRecovery.pending(player.getUUID()), carries(player));
@@ -216,6 +220,9 @@ public final class SafetyTests {
             boolean place = player.position().distanceTo(home) < 1.5;
             result("crash-in-a-match", items && place && player.gameMode() == GameType.SURVIVAL && !PlayerRecovery.pending(player.getUUID()),
                 "has " + carries(player) + ", " + player.gameMode() + ", at home=" + place + ", still owed=" + PlayerRecovery.pending(player.getUUID()));
+            result("selected-slot-resynced", player.getInventory().getSelectedSlot() == 3
+                && sentTo(player).stream().anyMatch(p -> p instanceof ClientboundSetHeldSlotPacket packet && packet.slot() == 3),
+                "restored selection reaches the client");
             result("saved-before-the-copy-goes", !filesOf(server, "Crashed").isEmpty(), "player data written");
         });
 
@@ -315,10 +322,82 @@ public final class SafetyTests {
         then(3, () -> {
             BotManager manager = BotManager.get();
             boolean waiting = !manager.isAlive("ArenaBot") && manager.containsExactName("ArenaBot")
+                && manager.containsExactName("ArenaBot", at)
                 && !manager.containsExactName("arenabot") && manager.count() == 1;
             manager.remove("ArenaBot");
             result("arena-roster", waiting && manager.count() == 0 && !manager.containsExactName("ArenaBot"),
                 "counted while waiting=" + waiting + " remaining=" + manager.count());
+            SpawnPoint sameLocation = new SpawnPoint(level, spot, 0, 0);
+            manager.spawn("ArenaBot", idle, sameLocation).ifPresent(e -> { throw new IllegalStateException(e); });
+            result("arena-replacement", !manager.containsExactName("ArenaBot", at)
+                && manager.containsExactName("ArenaBot", sameLocation), "same name and location, different registration");
+            manager.remove("ArenaBot");
+        });
+        then(1, () -> {
+            ItemEntity before = new ItemEntity(level, spot.x, spot.y, spot.z, new ItemStack(Items.DIAMOND));
+            ItemEntity during = new ItemEntity(level, spot.x, spot.y, spot.z, new ItemStack(Items.DIRT));
+            level.addFreshEntity(before);
+            BlockJournal journal = BlockJournal.start(level, spot, 5, true);
+            level.addFreshEntity(during);
+            journal.restore();
+            result("match-drops", !before.isRemoved() && during.isRemoved(), "preserve pre-match drops on the same tick");
+            before.discard();
+        });
+        // A non-mace Dia v2 defender should web ahead of a visible falling mace, before the diver lands.
+        Vec3 start = spot.add(0, 0, -6);
+        then(1, () -> {
+            Kit combat = KitRegistry.findSpawnKit("dia-v2+mace").orElseThrow();
+            result("mace-command", KitRegistry.hasMace(combat) && KitRegistry.findSpawnKit("axe+mace").isEmpty()
+                && KitRegistry.spawnNames().contains("dia-v2+mace"), "only real variants");
+            BotManager manager = BotManager.get();
+            manager.spawn("Diver", idle.withKit(combat), new SpawnPoint(level, start.add(4, 9, 0), 90, 0));
+            FakePlayer diver = manager.player("Diver");
+            diver.getInventory().setSelectedSlot(4);
+            diver.setDeltaMovement(new Vec3(-0.2, -0.22, 0));
+            manager.spawn("Defender", BotSettings.defaults().withKit(KitRegistry.find("dia-v2").orElseThrow())
+                .withTier(Tier.BOSS).withTarget("Diver").withRespawn(false), new SpawnPoint(level, start, -90, 0));
+            result("occupied-crystal-base", !Explosives.crystalSpace(level, BlockPos.containing(start)),
+                "player blocks crystal placement");
+        });
+        then(10, () -> {
+            BotManager manager = BotManager.get();
+            FakePlayer defender = manager.player("Defender");
+            FakePlayer diver = manager.player("Diver");
+            int charges = defender.brain().hands.count(ItemKinds.WIND_CHARGE);
+            int web = 0;
+            for (int i = 1; i <= 3; i++) {
+                BlockPos pos = BlockPos.containing(start.add(i, 0, 0));
+                if (BotWorld.isWeb(level, pos)) {
+                    web = i;
+                    level.removeBlock(pos, false);
+                }
+            }
+            result("landing-web", web != 0 && !diver.onGround() && charges == 64 && BotWorld.touchingWeb(defender) == null,
+                "web offset=" + web + " charges=" + charges + " diver height=" + (diver.getY() - start.y));
+            manager.remove("Diver");
+            manager.remove("Defender");
+        });
+        // Repeat without a reachable web. A single wind counter must also reserve the shared wind cooldown.
+        then(2, () -> {
+            BotManager manager = BotManager.get();
+            manager.spawn("DiverTwo", idle.withKit(KitRegistry.findSpawnKit("dia-v2+mace").orElseThrow()),
+                new SpawnPoint(level, start.add(4, 9, 0), 90, 0));
+            FakePlayer diver = manager.player("DiverTwo");
+            diver.getInventory().setSelectedSlot(4);
+            diver.setDeltaMovement(new Vec3(-0.2, -0.22, 0));
+            manager.spawn("NoWeb", BotSettings.defaults().withKit(KitRegistry.find("dia-v2").orElseThrow())
+                .withTier(Tier.BOSS).withTarget("DiverTwo").withRespawn(false), new SpawnPoint(level, start, -90, 0));
+            manager.player("NoWeb").getInventory().setItem(3, ItemStack.EMPTY);
+            manager.player("NoWeb").getInventory().setItem(29, ItemStack.EMPTY);
+        });
+        then(12, () -> {
+            BotManager manager = BotManager.get();
+            BotBrain brain = manager.player("NoWeb").brain();
+            int charges = brain.hands.count(ItemKinds.WIND_CHARGE);
+            result("wind-fallback", charges == 63 && !brain.ready("wind") && !Ranged.windReady(brain),
+                "charges=" + charges + " cooldown=" + !brain.ready("wind"));
+            manager.remove("DiverTwo");
+            manager.remove("NoWeb");
         });
         then(1, () -> {
             server.getPlayerList().remove(online(server, "Crashed"));

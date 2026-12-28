@@ -65,7 +65,7 @@ final class Ranged {
 
     // Reserve charges for a rush that threatens the bot while it needs breathing room.
     private boolean needsKnockback(ServerPlayer target, Skill skill, double dist) {
-        if (brain.target() != target || !target.isAlive() || dist < WIND_MIN_DIST || dist > WIND_MAX_DIST
+        if (brain.target() != target || !target.isAlive() || !target.onGround() || dist < WIND_MIN_DIST || dist > WIND_MAX_DIST
             || !bot.hasLineOfSight(target) || (bot.getHealth() > skill.healBelow && bot.hurtTime == 0)) {
             return false;
         }
@@ -74,15 +74,25 @@ final class Ranged {
         return step.horizontalDistanceSqr() < 1 && step.dot(towardBot) > 0.09;
     }
 
-    /** Both offensive knockback and self-launches spend the same wind-charge opportunity. */
+    /** Non-mace wind tricks share one budget, in addition to the actual stack's vanilla cooldown. */
+    static boolean windReady(BotBrain brain) {
+        if (!brain.ready("wind") || Experiments.on(brain.bot, "nowind")) return false;
+        int slot = brain.hands.findHotbar(WIND_CHARGE);
+        return slot >= 0 && !brain.bot.getCooldowns().isOnCooldown(brain.bot.getInventory().getItem(slot));
+    }
+
+    static int windDelay(Skill skill) {
+        return Math.max(120, skill.cooldown(160));
+    }
+
     static void reserveWind(BotBrain brain, Skill skill) {
-        brain.cooldown("wind", Math.max(120, skill.cooldown(160)));
+        brain.cooldown("wind", windDelay(skill));
     }
 
     /** Interrupts a closing opponent so the bot has time to recover. */
     private boolean windCharge(ServerPlayer target, Skill skill, double dist) {
         if (!skill.knows(Technique.WIND_CHARGE) || !brain.ready("wind") || !needsKnockback(target, skill, dist)
-            || !brain.hands.ready(WIND_CHARGE)) {
+            || !brain.hands.ready(WIND_CHARGE) || !windReady(brain)) {
             return false;
         }
         float yawError = jitter(skill);

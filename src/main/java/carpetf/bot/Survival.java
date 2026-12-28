@@ -436,7 +436,7 @@ final class Survival {
             return false;
         }
         if (skill.knows(Technique.WIND_ESCAPE) && health <= WIND_ESCAPE_HEALTH && dist < 4 && bot.onGround()
-            && hands.ready(WIND_CHARGE)) {
+            && hands.ready(WIND_CHARGE) && Ranged.windReady(brain)) {
             Ranged.reserveWind(brain, skill);
             brain.start(UseItem.throwToward(brain, WIND_CHARGE, 30, () -> {
                 if (brain.target() != target || !target.isAlive() || !bot.onGround()

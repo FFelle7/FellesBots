@@ -194,7 +194,10 @@ public final class PlayerRecovery {
         manager.schedule(1, () -> {
             ServerPlayer now = manager.server().getPlayerList().getPlayer(id);
             // Dead: after they respawn. In a match: that one gives them back.
-            if (now != null && now.isAlive() && !manager.inMatch(now)) restore(now);
+            if (now != null && now.isAlive() && !manager.inMatch(now) && restore(now)) {
+                now.connection.send(new net.minecraft.network.protocol.game.ClientboundSetHeldSlotPacket(
+                    now.getInventory().getSelectedSlot()));
+            }
         });
     }
 

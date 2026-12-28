@@ -169,6 +169,8 @@ enum Technique {
     WEB_SLAM(Tier.T4),
     /** Against an incoming smash: a shield timed for the impact, or a cobweb bubble the diver can't hit through. */
     MACE_DEFENSE(Tier.T4),
+    /** Predict a diver's landing and place a web there before the smash. */
+    LANDING_WEB(Tier.T3, true),
     /** Against a raised shield: an axe hit and a mace smash in the same tick, so the shield is down when the smash lands. */
     STUN_SLAM(Tier.T3),
     /** Hits with the sword and swaps to the Breach mace in the same tick: sword damage, Breach armor piercing. */
